@@ -1,0 +1,19 @@
+{
+ "id": "t04_merge_intervals",
+ "kind": "tricky",
+ "issue": "merge_intervals([[3, 4], [1, 2], [2, 3]]) returns [[3, 4]]. It should work when the intervals are not sorted and return [[1, 4]].",
+ "solution": [
+  [
+   "intervals.py",
+   "    for start, end in intervals:\n",
+   "    for start, end in sorted(intervals):\n"
+  ]
+ ],
+ "wrong_fix": [
+  [
+   "intervals.py",
+   "    merged = []\n",
+   "    intervals.sort()\n    merged = []\n"
+  ]
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "id": "m04_normalize",
+ "kind": "multi_file",
+ "issue": "find_all('apple', [' Apple ', 'APPLE']) returns [1]. Items with spaces around them should match too, so it should return [0, 1].",
+ "solution": [
+  [
+   "text/normalize.py",
+   "    return s.lower()\n",
+   "    return s.strip().lower()\n"
+  ]
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "id": "m01_tax_rate",
+ "kind": "multi_file",
+ "issue": "price_with_tax(1000, 'JP') returns 11000.0. Japan's consumption tax is 10%, so it should be 1100.0.",
+ "solution": [
+  [
+   "shop/tax.py",
+   "\"JP\": 10,",
+   "\"JP\": 0.10,"
+  ]
+ ]
+}

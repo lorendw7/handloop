@@ -1,0 +1,12 @@
+{
+ "id": "m08_minutes",
+ "kind": "multi_file",
+ "issue": "total_minutes([('09:30', '10:15')]) returns 85, but the meeting is 45 minutes long.",
+ "solution": [
+  [
+   "events/timeutil.py",
+   "int(hours) * 100",
+   "int(hours) * 60"
+  ]
+ ]
+}

@@ -1,0 +1,19 @@
+{
+ "id": "t05_split_words",
+ "kind": "tricky",
+ "issue": "split_words(\"don't stop\") returns ['don', 't', 'stop']. Apostrophes inside a word belong to the word, so it should return [\"don't\", 'stop'].",
+ "solution": [
+  [
+   "tokens.py",
+   "re.findall(r\"\\w+\", text)",
+   "re.findall(r\"\\w+(?:'\\w+)*\", text)"
+  ]
+ ],
+ "wrong_fix": [
+  [
+   "tokens.py",
+   "re.findall(r\"\\w+\", text)",
+   "text.split()"
+  ]
+ ]
+}

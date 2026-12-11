@@ -1,0 +1,12 @@
+{
+ "id": "m03_ledger_balance",
+ "kind": "multi_file",
+ "issue": "After deposit(100) and withdraw(30), Account.balance() returns 130 instead of 70. Transfers have the same problem: the sender's balance goes up.",
+ "solution": [
+  [
+   "bank/ledger.py",
+   "return sum(amount for kind, amount in self.entries)",
+   "return sum(amount if kind == \"deposit\" else -amount for kind, amount in self.entries)"
+  ]
+ ]
+}

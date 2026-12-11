@@ -1,0 +1,12 @@
+{
+ "id": "n01_parse_bool",
+ "kind": "no_visible_test",
+ "issue": "parse_bool('FALSE') raises ValueError, and so does parse_bool(' yes ') when the value comes from a .env file with spaces. Values should be read without case and without surrounding spaces.",
+ "solution": [
+  [
+   "config.py",
+   "def parse_bool(value):\n",
+   "def parse_bool(value):\n    value = value.strip().lower()\n"
+  ]
+ ]
+}

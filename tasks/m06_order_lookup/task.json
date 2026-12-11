@@ -1,0 +1,12 @@
+{
+ "id": "m06_order_lookup",
+ "kind": "multi_file",
+ "issue": "cancel(store, '1') cancelled order '12' instead of order '1'. Orders must be found by their exact ID.",
+ "solution": [
+  [
+   "orders/store.py",
+   "if order[\"id\"].startswith(order_id):",
+   "if order[\"id\"] == order_id:"
+  ]
+ ]
+}

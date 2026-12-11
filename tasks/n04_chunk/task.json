@@ -1,0 +1,12 @@
+{
+ "id": "n04_chunk",
+ "kind": "no_visible_test",
+ "issue": "chunk([1, 2, 3, 4, 5], 2) returns [[1, 2], [3, 4]] and loses the 5. The last chunk should be kept even when it is shorter.",
+ "solution": [
+  [
+   "batching.py",
+   "range(0, len(items) - size + 1, size)",
+   "range(0, len(items), size)"
+  ]
+ ]
+}

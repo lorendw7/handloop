@@ -1,0 +1,12 @@
+{
+ "id": "s04_cart_discount",
+ "kind": "single",
+ "issue": "Cart.total(10) on a cart worth 150 returns 15.0. It should return 135.0, the price after 10% off.",
+ "solution": [
+  [
+   "cart.py",
+   "self.subtotal() * discount_percent / 100",
+   "self.subtotal() * (100 - discount_percent) / 100"
+  ]
+ ]
+}

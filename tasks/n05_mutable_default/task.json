@@ -1,0 +1,12 @@
+{
+ "id": "n05_mutable_default",
+ "kind": "no_visible_test",
+ "issue": "Every user made with make_user() gets more 'new' tags: the second user has ['new', 'new'], the third ['new', 'new', 'new']. Users also share one tags list, so a tag added to one user shows up on the others.",
+ "solution": [
+  [
+   "users.py",
+   "def make_user(name, tags=[]):\n    tags.append(\"new\")\n",
+   "def make_user(name, tags=None):\n    tags = list(tags) if tags else []\n    tags.append(\"new\")\n"
+  ]
+ ]
+}

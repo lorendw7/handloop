@@ -1,0 +1,12 @@
+{
+ "id": "s03_leap_year",
+ "kind": "single",
+ "issue": "is_leap_year(2000) returns False, but 2000 was a leap year: years divisible by 400 are leap years.",
+ "solution": [
+  [
+   "dates.py",
+   "    if year % 100 == 0:\n        return False\n",
+   "    if year % 100 == 0:\n        return year % 400 == 0\n"
+  ]
+ ]
+}

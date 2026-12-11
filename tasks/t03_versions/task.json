@@ -1,0 +1,19 @@
+{
+ "id": "t03_versions",
+ "kind": "tricky",
+ "issue": "compare_versions('1.10', '1.9') returns -1, but 1.10 is newer. Versions should be compared number by number, and missing parts count as 0, so '1.0' and '1' are the same version.",
+ "solution": [
+  [
+   "versions.py",
+   "    if a == b:\n        return 0\n    return 1 if a > b else -1\n",
+   "    pa = [int(x) for x in a.split(\".\")]\n    pb = [int(x) for x in b.split(\".\")]\n    width = max(len(pa), len(pb))\n    pa += [0] * (width - len(pa))\n    pb += [0] * (width - len(pb))\n    return (pa > pb) - (pa < pb)\n"
+  ]
+ ],
+ "wrong_fix": [
+  [
+   "versions.py",
+   "    if a == b:\n        return 0\n    return 1 if a > b else -1\n",
+   "    pa = tuple(int(x) for x in a.split(\".\"))\n    pb = tuple(int(x) for x in b.split(\".\"))\n    return (pa > pb) - (pa < pb)\n"
+  ]
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "id": "n02_lru_cache",
+ "kind": "no_visible_test",
+ "issue": "The LRU cache evicts the wrong key. With capacity 2: put('a', 1), put('b', 2), get('a'), put('c', 3) removes 'a'. But 'a' was used most recently, so 'b' should be removed.",
+ "solution": [
+  [
+   "cache.py",
+   "            return default\n        return self.data[key]\n",
+   "            return default\n        self.data.move_to_end(key)\n        return self.data[key]\n"
+  ]
+ ]
+}

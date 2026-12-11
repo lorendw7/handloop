@@ -1,0 +1,12 @@
+{
+ "id": "s02_truncate",
+ "kind": "single",
+ "issue": "truncate() returns text longer than the limit. truncate('hello world', 8) gives 'hello wo...', which is 11 characters. The docstring says the result is at most `limit` characters, including the '...'.",
+ "solution": [
+  [
+   "textutils.py",
+   "return text[:limit] + \"...\"",
+   "return text[:limit - 3] + \"...\""
+  ]
+ ]
+}

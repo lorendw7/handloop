@@ -1,0 +1,12 @@
+{
+ "id": "s05_page_count",
+ "kind": "single",
+ "issue": "With 21 items and 10 per page, page_count(21, 10) returns 2, so the last item is never shown. It should return 3.",
+ "solution": [
+  [
+   "pagination.py",
+   "    return total_items // per_page\n",
+   "    return (total_items + per_page - 1) // per_page\n"
+  ]
+ ]
+}

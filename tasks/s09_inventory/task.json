@@ -1,0 +1,12 @@
+{
+ "id": "s09_inventory",
+ "kind": "single",
+ "issue": "Inventory.remove() lets stock go below zero: with 3 apples in stock, remove('apple', 5) leaves -2. It should raise ValueError and leave the stock unchanged.",
+ "solution": [
+  [
+   "inventory.py",
+   "            raise ValueError(\"qty must be positive\")\n        self.stock[item] = self.stock.get(item, 0) - qty\n",
+   "            raise ValueError(\"qty must be positive\")\n        if self.stock.get(item, 0) < qty:\n            raise ValueError(f\"not enough {item}\")\n        self.stock[item] = self.stock.get(item, 0) - qty\n"
+  ]
+ ]
+}

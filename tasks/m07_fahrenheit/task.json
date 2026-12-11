@@ -1,0 +1,12 @@
+{
+ "id": "m07_fahrenheit",
+ "kind": "multi_file",
+ "issue": "daily_summary([0, 100]) says the minimum is -32.0 F. 0 C is 32 F, so the minimum should be 32.0 and the maximum 212.0.",
+ "solution": [
+  [
+   "temps/convert.py",
+   "    return c * 9 / 5 - 32\n",
+   "    return c * 9 / 5 + 32\n"
+  ]
+ ]
+}

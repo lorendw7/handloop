@@ -1,0 +1,12 @@
+{
+ "id": "s10_slugify",
+ "kind": "single",
+ "issue": "slugify('Hello   World') returns 'hello---world'. A run of spaces or dashes should become a single dash: 'hello-world'.",
+ "solution": [
+  [
+   "slug.py",
+   "re.sub(r\"\\s\", \"-\", title)",
+   "re.sub(r\"[\\s-]+\", \"-\", title)"
+  ]
+ ]
+}

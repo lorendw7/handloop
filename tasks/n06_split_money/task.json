@@ -1,0 +1,12 @@
+{
+ "id": "n06_split_money",
+ "kind": "no_visible_test",
+ "issue": "split(100, 3) returns [33, 33, 33], which adds up to 99, so a cent is lost. The shares must add up to the amount; the first shares get the extra cents, e.g. [34, 33, 33].",
+ "solution": [
+  [
+   "money.py",
+   "    share = amount_cents // parts\n    return [share] * parts\n",
+   "    share, rest = divmod(amount_cents, parts)\n    return [share + 1] * rest + [share] * (parts - rest)\n"
+  ]
+ ]
+}

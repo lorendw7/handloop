@@ -1,0 +1,19 @@
+{
+ "id": "t02_average_rating",
+ "kind": "tricky",
+ "issue": "average_rating([4, None, 2]) returns 2.0. A None rating means 'not rated' and should be ignored, so the answer should be 3.0.",
+ "solution": [
+  [
+   "ratings.py",
+   "    if not ratings:\n        return None\n    return round(sum(rated) / len(ratings), 2)\n",
+   "    if not rated:\n        return None\n    return round(sum(rated) / len(rated), 2)\n"
+  ]
+ ],
+ "wrong_fix": [
+  [
+   "ratings.py",
+   "    rated = [r for r in ratings if r is not None]\n",
+   "    ratings = [r for r in ratings if r]\n    rated = ratings\n"
+  ]
+ ]
+}

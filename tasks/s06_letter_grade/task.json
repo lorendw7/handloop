@@ -1,0 +1,27 @@
+{
+ "id": "s06_letter_grade",
+ "kind": "single",
+ "issue": "A score of exactly 90 gets a 'B'. The grading rules are: 90 and above is an A, 80 and above a B, 70 and above a C, 60 and above a D, anything lower an F.",
+ "solution": [
+  [
+   "grades.py",
+   "score > 90",
+   "score >= 90"
+  ],
+  [
+   "grades.py",
+   "score > 80",
+   "score >= 80"
+  ],
+  [
+   "grades.py",
+   "score > 70",
+   "score >= 70"
+  ],
+  [
+   "grades.py",
+   "score > 60",
+   "score >= 60"
+  ]
+ ]
+}

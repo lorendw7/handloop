@@ -1,0 +1,12 @@
+{
+ "id": "s07_word_count",
+ "kind": "single",
+ "issue": "count_words('The cat and the hat') counts 'The' and 'the' as two different words. The docstring says case is ignored, so 'the' should be counted twice.",
+ "solution": [
+  [
+   "wordcount.py",
+   "re.findall(r\"[A-Za-z']+\", text)",
+   "re.findall(r\"[A-Za-z']+\", text.lower())"
+  ]
+ ]
+}

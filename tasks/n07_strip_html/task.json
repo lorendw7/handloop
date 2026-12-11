@@ -1,0 +1,12 @@
+{
+ "id": "n07_strip_html",
+ "kind": "no_visible_test",
+ "issue": "strip_html('<b>bold</b> and <i>italic</i>') returns an empty string. It should return 'bold and italic'.",
+ "solution": [
+  [
+   "sanitize.py",
+   "re.sub(r\"<.*>\", \"\", text)",
+   "re.sub(r\"<[^>]*>\", \"\", text)"
+  ]
+ ]
+}

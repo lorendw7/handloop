@@ -1,0 +1,19 @@
+{
+ "id": "t01_title_case",
+ "kind": "tricky",
+ "issue": "title_case('NASA rocket launch') returns 'Nasa Rocket Launch'. Words in all capitals should stay as they are: 'NASA Rocket Launch'.",
+ "solution": [
+  [
+   "titles.py",
+   "word.capitalize() for word",
+   "(word if word.isupper() else word.capitalize()) for word"
+  ]
+ ],
+ "wrong_fix": [
+  [
+   "titles.py",
+   "word.capitalize() for word",
+   "word[:1].upper() + word[1:] for word"
+  ]
+ ]
+}

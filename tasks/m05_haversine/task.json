@@ -1,0 +1,12 @@
+{
+ "id": "m05_haversine",
+ "kind": "multi_file",
+ "issue": "route_length_km([(35.6812, 139.7671), (34.7025, 135.4959)]), Tokyo to Osaka, returns about 10,000 km. The real straight-line distance is about 400 km.",
+ "solution": [
+  [
+   "geo/distance.py",
+   "    \"\"\"Great-circle distance between two points given in degrees.\"\"\"\n",
+   "    \"\"\"Great-circle distance between two points given in degrees.\"\"\"\n    lat1, lon1, lat2, lon2 = map(math.radians, (lat1, lon1, lat2, lon2))\n"
+  ]
+ ]
+}

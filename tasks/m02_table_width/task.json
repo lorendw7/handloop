@@ -1,0 +1,12 @@
+{
+ "id": "m02_table_width",
+ "kind": "multi_file",
+ "issue": "format_table(['name', 'quantity'], [['tea', 3]]) prints rows that do not line up: when a header is longer than its values, the dashes under it are too short and the rows are narrower than the header. Every column should be as wide as its header or its longest value, whichever is longer.",
+ "solution": [
+  [
+   "report/width.py",
+   "    return max(len(str(v)) for v in values) if values else len(header)\n",
+   "    return max([len(header)] + [len(str(v)) for v in values])\n"
+  ]
+ ]
+}
