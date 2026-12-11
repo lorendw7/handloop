@@ -55,4 +55,19 @@ def run(prompt: str, *, system_prompt: str, tool_specs: list[dict],
               "stop_reason": "answered" or "max_steps",
               "messages": the whole history, system prompt first}.
     """
-    raise NotImplementedError("Step 2: write run() yourself")
+    messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": prompt}]
+    for i in range(max_steps):
+        response = chat(messages, tool_specs)
+        message = response["message"]
+        messages.append(message)
+
+        tool_calls = message.get("tool_calls")
+        if not tool_calls:
+            return {"answer": message["content"], "stop_reason": "answered", "messages": messages}
+        for tool_call in tool_calls:
+            name = tool_call["function"]["name"]
+            arguments = tool_call["function"]["arguments"]
+            result = call_tool(name, arguments)
+            messages.append({"role": "tool", "tool_name": name, "content": result})
+
+    return {"answer": None, "stop_reason": "max_steps", "messages": messages}
