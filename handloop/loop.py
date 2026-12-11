@@ -56,6 +56,8 @@ def run(prompt: str, *, system_prompt: str, tool_specs: list[dict],
               "messages": the whole history, system prompt first}.
     """
     messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": prompt}]
+    last = None
+    count = 0
     for i in range(max_steps):
         response = chat(messages, tool_specs)
         message = response["message"]
@@ -63,11 +65,26 @@ def run(prompt: str, *, system_prompt: str, tool_specs: list[dict],
 
         tool_calls = message.get("tool_calls")
         if not tool_calls:
+            if check_done is not None and count < MAX_DONE_REJECTIONS:
+                reason = check_done()
+                if reason is not None:
+                    count += 1
+                    messages.append({"role": "user", "content": reason})
+                    continue
             return {"answer": message["content"], "stop_reason": "answered", "messages": messages}
         for tool_call in tool_calls:
             name = tool_call["function"]["name"]
             arguments = tool_call["function"]["arguments"]
-            result = call_tool(name, arguments)
+            if detect_repeats and (name, arguments) == last:
+                result = f"Repeated call: {name}"
+            else:
+                try:
+                    result = call_tool(name, arguments)
+                except Exception as e:
+                    if not feedback_errors:
+                        raise
+                    result = "Error: " + str(e)
+            last = (name, arguments)
             messages.append({"role": "tool", "tool_name": name, "content": result})
 
     return {"answer": None, "stop_reason": "max_steps", "messages": messages}
