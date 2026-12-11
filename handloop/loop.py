@@ -58,9 +58,19 @@ def run(prompt: str, *, system_prompt: str, tool_specs: list[dict],
     messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": prompt}]
     last = None
     count = 0
+    tokens = None
     for i in range(max_steps):
+        if context_budget is not None and tokens is not None and tokens > context_budget:
+            tool_messages = []
+            for m in messages:
+                if m["role"] == "tool":
+                    tool_messages.append(m)
+            for m in tool_messages[:-KEEP_RECENT_TOOL_RESULTS]:
+                m["content"] = f"[earlier output of {m['tool_name']} removed to save space]"
+
         response = chat(messages, tool_specs)
         message = response["message"]
+        tokens = response["prompt_eval_count"]
         messages.append(message)
 
         tool_calls = message.get("tool_calls")
@@ -76,7 +86,9 @@ def run(prompt: str, *, system_prompt: str, tool_specs: list[dict],
             name = tool_call["function"]["name"]
             arguments = tool_call["function"]["arguments"]
             if detect_repeats and (name, arguments) == last:
-                result = f"Repeated call: {name}"
+                result = (f"Repeated call: {name}. "
+                          f"you just made this exact call; its result is above. "
+                          f"Try a different tool or different arguments.")
             else:
                 try:
                     result = call_tool(name, arguments)
