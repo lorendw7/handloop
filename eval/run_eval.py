@@ -27,6 +27,10 @@ from handloop.prompts import SYSTEM_PROMPT, request
 from handloop.tools import TOOL_SPECS
 
 RESULTS = bench.ROOT / "results"
+# On Windows, "localhost" tries IPv6 (::1) first, where Ollama does not listen, and waits about
+# 2 s before falling back to IPv4 on every request. The LangGraph client does not have this delay,
+# so the handloop runs use the IPv4 address directly to keep the timing comparison fair.
+OLLAMA_URL = "http://127.0.0.1:11434"
 
 
 class Recorder:
@@ -70,7 +74,8 @@ class Recorder:
 
 
 def run_handloop(task, ws, cfg) -> dict:
-    chat = partial(ollama.chat, model=cfg["model"], think=cfg["think"], num_ctx=cfg["num_ctx"])
+    chat = partial(ollama.chat, model=cfg["model"], think=cfg["think"], num_ctx=cfg["num_ctx"],
+                   base_url=OLLAMA_URL)
     rec = Recorder(chat, ws.call_tool)
     out = {"stop_reason": "crashed", "answer": None, "error": None, "done_rejections": 0}
 
