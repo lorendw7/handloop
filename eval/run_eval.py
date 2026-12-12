@@ -3,9 +3,9 @@
     python eval/run_eval.py run --agent handloop --label step2
     python eval/run_eval.py run --agent handloop --label step3 --feedback-errors --detect-repeats --finish-check
     python eval/run_eval.py run --agent handloop --label step4 --feedback-errors --detect-repeats --context-budget 3000
-    python eval/run_eval.py run --agent langgraph --label baseline
+    python eval/run_eval.py run --agent langgraph --label baseline_nothink --no-think
     python eval/run_eval.py run --agent handloop --label try --tasks s01 m02 --runs 1
-    python eval/run_eval.py summary results/baseline.json results/step3.json
+    python eval/run_eval.py summary results/baseline_nothink.json results/step3.json
 
 Written by the AI assistant. Each run gets a fresh copy of the task's repository. After the agent
 stops (answered, step limit, or crashed), the code it left is scored: the original visible tests and

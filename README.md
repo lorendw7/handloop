@@ -7,9 +7,8 @@ Give it a small Python repository and an issue. It lists and reads files, search
 edits a file, runs the tests, and says what it changed. Hidden tests that the agent never sees decide
 whether the bug is really fixed.
 
-**Status (2026-12-11):** the tools, the 30 tasks, the scorer and the LangGraph baseline are done.
-The loop (`handloop/loop.py`) and the model call (`handloop/ollama.py`) are not written yet, so
-there are no Handloop results yet.
+**Status (2026-12-12):** done. The loop and the model call are written by hand, all 46 unit tests
+pass, and every loop feature has been measured with thinking off and on. Results are below.
 
 ## Who wrote what
 
@@ -20,7 +19,7 @@ tasks, the scorer, the LangGraph baseline, the tests and the docs. Details: [AGE
 
 | Part | What it is | File |
 | --- | --- | --- |
-| Model | `qwen3:8b` on a local Ollama server, temperature 0, thinking on, 16k context | `handloop/ollama.py` |
+| Model | `qwen3:8b` on a local Ollama server, temperature 0, 16k context, thinking on or off | `handloop/ollama.py` |
 | Loop | model call → run the tool calls → send the results back, until the model answers or hits the step limit | `handloop/loop.py` |
 | Loop features (each can be turned off) | tool errors sent back to the model; repeated-call detection; a finish check that sends the model back to work when it says "done" without a passing test run after its last edit; dropping old tool output when the prompt is over a token budget | `handloop/loop.py` (the check itself: `finish_check` in `handloop/tools.py`) |
 | Tools | `list_files`, `read_file`, `search_code`, `edit_file` (replace exact text once), `run_tests` | `handloop/tools.py` |
@@ -56,25 +55,91 @@ the prices, and so failed a correct fix that stored them as percentages. It now 
 
 ## Results
 
-Only the LangGraph baseline so far. 30 tasks x 3 runs, `qwen3:8b`, temperature 0, 16k context,
-step limit 20, RTX 5070 Ti laptop GPU, 2026-12-11. Files: `results/baseline_nothink.json`,
-`results/baseline.json`.
+Every number below comes from a file in `results/` (named in each table). Settings for all runs:
+30 tasks x 3 runs, `qwen3:8b`, temperature 0, 16k context, step limit 20, RTX 5070 Ti laptop GPU.
+The LangGraph baseline with thinking off ran on 2026-12-11; everything else on 2026-12-12. Other
+jobs were using the same machine on 2026-12-12, so the seconds are rough; the fixed counts are not
+affected.
 
-| | Thinking off | Thinking on |
-| --- | --- | --- |
-| Fixed | 36/90 (40%) | THINK_FIXED |
-| Said "done" but not fixed | 54/90 (60%) | THINK_DONE_NOT_FIXED |
-| Never ran the tests | 81/90 | THINK_NEVER_TESTED |
-| Changed no file | 21/90 | THINK_NOFILE |
-| Fixed by kind: single / no_visible_test / multi_file / tricky | 12/30, 15/21, 3/24, 6/15 | THINK_KINDS |
-| Seconds per run (mean) | 2.9 | THINK_SECONDS |
-| Tokens per run (in / out) | 3,477 / 200 | THINK_TOKENS |
+### Adding one feature at a time (thinking off)
 
-What the failures with thinking off look like (54 runs): in 30 the agent edited a file and never
-ran the tests afterwards; in 21 it changed no file at all and still said the bug was fixed; in 3 the
-visible tests passed and the hidden tests did not. The system prompt tells the agent to run the
-tests after a change, and it mostly does not. That is why the loop gets a finish check
-(`check_done`): whether the work is done is checked by the program, not taken from the model.
+| Run (file in `results/`) | Fixed | Said "done", not fixed | Never ran the tests | Model calls / run | Tokens in / run | Seconds / run |
+| --- | --- | --- | --- | --- | --- | --- |
+| LangGraph (`baseline_nothink`) | 36/90 (40%) | 54 | 81 | 4.4 | 3,477 | 2.9 |
+| Handloop, loop only (`step2_nothink`) | 36/90 (40%) | 54 | 84 | 4.6 | 3,669 | 3.4 |
+| + tool errors sent back (`step3_errors`) | 36/90 (40%) | 54 | 84 | 4.6 | 3,669 | 4.1 |
+| + repeat detection (`step3_errors_repeats`) | 36/90 (40%) | 54 | 84 | 4.6 | 3,669 | 4.0 |
+| + finish check (`step3_all`) | **51/90 (57%)** | **39** | **4** | 7.6 | 7,221 | 7.8 |
+| + compression, budget 3,000 tokens (`step4_budget3000`) | 51/90 (57%) | 39 | 5 | 7.6 | 7,376 | 7.8 |
+| + compression, budget 1,500 tokens (`step4_budget1500`) | 52/90 (58%) | 38 | 5 | 7.5 | 7,119 | 7.5 |
+
+- **The finish check is the only feature that changed the result with thinking off:** 40% → 57%.
+  Five tasks went from 0/3 to 3/3 (`s01`, `s02`, `s07`, `m06`, `m07`), and runs that never ran the
+  tests fell from 84 to 4. It sent 116 answers back, and it roughly doubles model calls and tokens.
+- **Tool errors sent back and repeat detection were not used** with thinking off: in the first three
+  rows no tool call failed and no call was repeated, so the three rows are identical. With the finish
+  check on, 10 tool calls failed (the model edits more often after being sent back).
+- **Compression almost never triggered.** These repositories are small: the largest prompt in any
+  run without compression was 2,092 tokens, so a 3,000 budget is never reached. At 1,500 it
+  triggered sometimes and saved about 1.4% of input tokens; the one extra fixed run (`s08`) is
+  within run-to-run noise. These tasks are too small to measure what compression is worth.
+
+### Thinking off and on
+
+| Run (file in `results/`) | Fixed | Crashed (of which time-outs) | Fixed by kind: single / no_visible_test / multi_file / tricky | Model calls / run | Tokens in / out per run | Seconds / run (mean, median) |
+| --- | --- | --- | --- | --- | --- | --- |
+| LangGraph, thinking off (`baseline_nothink`) | 36/90 (40%) | 0 | 12/30, 15/21, 3/24, 6/15 | 4.4 | 3,477 / 200 | 2.9, 2.5 |
+| Handloop, loop only, thinking off (`step2_nothink`) | 36/90 (40%) | 0 | 12/30, 15/21, 3/24, 6/15 | 4.6 | 3,669 / 210 | 3.4, 3.0 |
+| Handloop, all of step 3, thinking off (`step3_all`) | 51/90 (57%) | 0 | 21/30, 15/21, 9/24, 6/15 | 7.6 | 7,221 / 328 | 7.8, 6.4 |
+| Handloop, loop only, thinking on (`step2_think`) | 57/90 (63%) | 16 (7) | 19/30, 16/21, 16/24, 6/15 | 4.9 | 10,608 / 2,429 | 60.3, 27.2 |
+| Handloop, all of step 3, thinking on (`step3_all_think`) | 59/90 (66%) | 11 (11) | 21/30, 15/21, 15/24, 8/15 | 6.1 | 14,997 / 2,703 | 77.6, 33.2 |
+
+- **Thinking is worth more than the loop features, and costs far more.** Thinking alone: 40% → 63%,
+  at about 18 times the seconds per run. The finish check alone: 40% → 57%, at about 2 times. Both
+  together: 66%. Most of the gain from thinking is on `multi_file` tasks (3/24 → 16/24), where the
+  model has to follow the symptom into another module; the finish check helps most on `single`
+  tasks (12/30 → 21/30), where the model already knew the fix but did not finish the job.
+- **With thinking on, the loop features get used.** Without them, 9 runs crashed on a tool error
+  (`old_text` copied wrongly, or wrong arguments); with errors sent back, none did, and 2 of the 8
+  runs that hit a tool error were fixed. Repeat detection fired in 6 runs, but the model kept
+  repeating, and none of those runs were fixed (3 of them hit the step limit). The finish check sent
+  back only 18 answers, because with thinking on the model usually runs the tests by itself.
+- **Time-outs:** a single model request is stopped after 300 s (`ollama.chat` in Handloop), and the
+  run counts as crashed. With thinking on, the model sometimes keeps thinking and never answers:
+  7 and 11 Handloop runs ended this way.
+- **The LangGraph baseline is compared with thinking off only.** Runs of it with thinking on did not
+  stop at the 300 s limit (one run took about 58 minutes), so that comparison was dropped.
+
+### Why the remaining runs fail (thinking off, all of step 3, `step3_all`)
+
+Of the 39 failed runs, 25 passed the visible tests and failed the hidden ones, which a finish check
+based on the visible tests cannot catch; 14 were sent back twice and then accepted anyway. Reading
+the runs, the most common cause is that the model fixes only the example given in the issue:
+
+- `s06_letter_grade`: the issue says a score of 90 gets a B. The model changed `> 90` to `>= 90` and
+  left the same mistake at 80, 70 and 60.
+- `s10_slugify`: the issue says runs of spaces *or dashes* become one dash. The model handled spaces
+  only, so `"a - b"` still gives `a---b`.
+- `n05_mutable_default`: the model fixed the shared default list but still appends to the list the
+  caller passes in.
+- `m04_normalize` (bug in `normalize.py`, symptom in `search.py`): the model patched the caller in
+  `search.py` instead, and put the new line above the docstring.
+- `m01_tax_rate`: Japan's rate is stored as 10 while the others are fractions. The model divided
+  every rate by 100 in `pricing.py`, which broke every other region; the visible tests failed, the
+  check sent it back twice, and then the answer was accepted.
+
+The loop cannot fix this kind of failure; a stronger model or thinking can. With thinking on, the
+`multi_file` tasks went from 9/24 to 15/24.
+
+### Notes
+
+- On Windows, `http://localhost:11434` waits about 2 s for IPv6 before falling back to IPv4, on every
+  request. The first Handloop runs were about 4 times slower than LangGraph because of it; the
+  evaluation now calls `http://127.0.0.1:11434`, and all Handloop runs above were made that way.
+- Handloop runs used Python 3.13 (it needs only the standard library); the LangGraph runs used the
+  Python 3.11 environment with langgraph installed.
+- An early LangGraph run with thinking on (20 of the 30 tasks, `results/baseline.json`) was removed;
+  it is in git history.
 
 ## Run
 
@@ -85,17 +150,17 @@ the baseline).
 python -m pytest                                   # unit tests, no model needed
 python eval/check_tasks.py                         # check the 30 tasks
 python -m handloop s01                             # watch the agent fix task s01
-python eval/run_eval.py run --agent langgraph --label baseline
+python eval/run_eval.py run --agent langgraph --label baseline_nothink --no-think
 python eval/run_eval.py run --label step3_all --no-think --feedback-errors --detect-repeats --finish-check
-python eval/run_eval.py summary results/baseline_nothink.json results/step3_all.json
+python eval/run_eval.py summary results/baseline_nothink.json results/step2_nothink.json results/step3_all.json
 ```
 
 ## Plan
 
 1. Tasks, tools, scorer, LangGraph baseline. (done)
-2. The smallest loop: call the model, run the tool calls, send the results back, stop at a step limit.
-3. Tool errors sent back to the model; repeated-call detection; the finish check. Ablation: add one at a time.
-4. Compression of old tool output under a token budget; measure tokens saved against tasks fixed.
-5. Comparison table with the LangGraph version; failure cases explained.
+2. The smallest loop: call the model, run the tool calls, send the results back, stop at a step limit. (done)
+3. Tool errors sent back to the model; repeated-call detection; the finish check. Ablation: add one at a time. (done)
+4. Compression of old tool output under a token budget; measure tokens saved against tasks fixed. (done)
+5. Comparison table with the LangGraph version; failure cases explained. (done)
 
 The guide for steps 2-5 (in Chinese) is [docs/guide.zh.md](docs/guide.zh.md).
