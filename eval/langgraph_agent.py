@@ -33,7 +33,10 @@ def run(prompt: str, *, system_prompt: str, ws: Workspace, model: str, think: bo
         max_steps: int) -> dict:
     """Returns {"stop_reason", "answer", "messages"}; messages are LangChain message objects."""
     tools = make_tools(ws)
-    llm = ChatOllama(model=model, temperature=0, num_ctx=num_ctx, reasoning=think).bind_tools(tools)
+    # Same per-request limit as handloop/ollama.py (300 s), so a model call that never finishes
+    # counts as a crash on both sides instead of only one side waiting it out.
+    llm = ChatOllama(model=model, temperature=0, num_ctx=num_ctx, reasoning=think,
+                     client_kwargs={"timeout": 300}).bind_tools(tools)
 
     def agent(state: MessagesState):
         return {"messages": [llm.invoke(state["messages"])]}
