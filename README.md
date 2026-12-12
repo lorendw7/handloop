@@ -7,13 +7,18 @@ Give it a small Python repository and an issue. It lists and reads files, search
 edits a file, runs the tests, and says what it changed. Hidden tests that the agent never sees decide
 whether the bug is really fixed.
 
-**Status (2026-12-12):** done. The loop and the model call are written by hand, all 46 unit tests
-pass, and every loop feature has been measured with thinking off and on. Results are below.
+**Status (2026-12-12):** steps 1-5 are done. The loop and the model call are written by hand, their
+tests pass, and every loop feature has been measured with thinking off and on. Results are below.
+Steps 6-9 (an MCP client, LangChain adapters, wrappers, two more loop features) are planned and
+**not written yet**: their files hold only the specification, and 44 of their 45 acceptance tests
+fail until the user writes them. See
+[Next steps](#next-steps).
 
 ## Who wrote what
 
-The user writes the loop and the model call by hand. An AI coding assistant wrote the tools, the
-tasks, the scorer, the LangGraph baseline, the tests and the docs. Details: [AGENTS.md](AGENTS.md).
+The user writes the loop and the model call by hand, and will write the files of steps 6-9. An AI
+coding assistant wrote the tools, the MCP server, the tasks, the scorer, the LangGraph baseline, the
+tests and the docs. Details: [AGENTS.md](AGENTS.md).
 
 ## The agent
 
@@ -147,7 +152,7 @@ Needs Ollama with `qwen3:8b`, and Python 3.11 with pytest (plus langgraph and la
 the baseline).
 
 ```
-python -m pytest                                   # unit tests, no model needed
+python -m pytest                                   # unit tests, no model needed (steps 6-9 fail until written)
 python eval/check_tasks.py                         # check the 30 tasks
 python -m handloop s01                             # watch the agent fix task s01
 python eval/run_eval.py run --agent langgraph --label baseline_nothink --no-think
@@ -163,4 +168,25 @@ python eval/run_eval.py summary results/baseline_nothink.json results/step2_noth
 4. Compression of old tool output under a token budget; measure tokens saved against tasks fixed. (done)
 5. Comparison table with the LangGraph version; failure cases explained. (done)
 
-The guide for steps 2-5 (in Chinese) is [docs/guide.zh.md](docs/guide.zh.md).
+## Next steps
+
+Planned on 2026-12-12. In each step the user writes the core by hand; the specification is in the
+file's docstrings, the acceptance tests are in `tests/`, and the evaluation switch is already in
+`eval/run_eval.py`. Nothing below has been measured yet. A LangGraph version with the finish check
+was planned and dropped the same day (too slow to run); the comparison stays as measured above.
+
+| Step | The user writes | File | Tests | Measured with |
+| --- | --- | --- | --- | --- |
+| 6 | Wrappers around the loop: retry a failed model request; ask a person before an edit | `handloop/middleware.py` | `tests/test_middleware.py` | `python -m handloop s01 --approve` |
+| 7 | An MCP client over stdio with the standard library only (JSON-RPC by hand) | `handloop/mcp_client.py` | `tests/test_mcp_client.py` | `--tools mcp` |
+| 8 | Adapters so the loop runs on any LangChain chat model and with LangChain tools | `handloop/lc.py` | `tests/test_lc.py` | `--chat langchain` |
+| 9 | Two loop features: carry on from an earlier history; run read-only tool calls of one reply in parallel | `handloop/loop.py` | `tests/test_loop_step9.py` | `--parallel` |
+| 10 | No code: the four comparison runs, this README, the resume | | | `summary` |
+
+Already there, written by the assistant: the workspace tools as an MCP server on the official SDK
+(`handloop/mcp_server.py`, `python -m handloop.mcp_server <repo>`), a trace file and a finish check
+worked out from the call record (`handloop/harness.py`), and the switches of `python -m handloop`
+(`--mcp`, `--llm`, `--approve`, `--retry`, `--trace`, `--interactive`), each of which works once
+its step is written.
+
+The guide for all steps (in Chinese) is [docs/guide.zh.md](docs/guide.zh.md).

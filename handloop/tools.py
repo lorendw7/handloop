@@ -26,7 +26,9 @@ def run_pytest(root: Path, targets=("tests",), timeout: int = TEST_TIMEOUT) -> t
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8")
     env.pop("PYTHONPATH", None)
     try:
-        done = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True,
+        # stdin is set on purpose. Inside the MCP server, this process's stdin is the pipe the
+        # client's requests arrive on; a child that inherits it hangs on Windows until the timeout.
+        done = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL,
                               encoding="utf-8", errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:
         return False, f"The tests did not finish within {timeout} seconds (an endless loop?)."
@@ -38,6 +40,21 @@ def clip(text: str, limit: int = MAX_OUTPUT, keep_end: bool = False) -> str:
         return text
     note = f"\n[... {len(text) - limit} characters cut ...]\n"
     return note + text[-limit:] if keep_end else text[:limit] + note
+
+
+def finish_verdict(edits: int, tested_since_edit: bool, last_tests_passed) -> str | None:
+    """Why the work is not finished, or None when it is: something was edited, and the tests ran
+    after the last edit and passed. Shared by Workspace.finish_check and middleware.FinishTracker."""
+    if edits == 0:
+        return ("You have not changed any file, so the issue is not fixed. Find the cause in "
+                "the source code and fix it with edit_file.")
+    if not tested_since_edit:
+        return ("You changed a file after the last test run. Call run_tests, read the result, "
+                "and only then finish.")
+    if not last_tests_passed:
+        return ("The tests fail. Read the failure and fix the source code, not the tests, "
+                "before you finish.")
+    return None
 
 
 class Workspace:
@@ -121,16 +138,7 @@ class Workspace:
     def finish_check(self) -> str | None:
         """Called when the model says it is done. None means the answer can be accepted; a text
         says why the work is not finished and is sent back to the model (see loop.run, check_done)."""
-        if self.edits == 0:
-            return ("You have not changed any file, so the issue is not fixed. Find the cause in "
-                    "the source code and fix it with edit_file.")
-        if not self.tested_since_edit:
-            return ("You changed a file after the last test run. Call run_tests, read the result, "
-                    "and only then finish.")
-        if not self.last_tests_passed:
-            return ("The tests fail. Read the failure and fix the source code, not the tests, "
-                    "before you finish.")
-        return None
+        return finish_verdict(self.edits, self.tested_since_edit, self.last_tests_passed)
 
     def call_tool(self, name: str, arguments: dict) -> str:
         """Run one tool. Raises ToolError when the call is wrong; the loop decides what to do then."""

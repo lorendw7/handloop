@@ -2,7 +2,7 @@
 
 写于 2026-12-11。Handloop 是一个修 bug 的代码 Agent：给它一个小 Python 仓库和一段问题描述，它自己读代码、找 bug、改代码、跑测试，最后说改了什么。评测用 30 道题，每道题有 Agent 看不到的隐藏测试，用它判断 bug 是否真的修好了。
 
-**分工**：调模型的 `chat()`、Agent 循环 `run()` 和它的四样功能由你手写，不用 AI 写这两个文件；卡住了来问。工具、题目、评分程序、LangGraph 对照组、测试和文档是 AI 助手写的。详见 `AGENTS.md`。
+**分工**：第 2–4 步，调模型的 `chat()`、Agent 循环 `run()` 和它的四样功能由你手写。第 6–10 步（2026-12-12 加的，为春节前后的 Agent 开发面试准备），循环外的包装、MCP 客户端、LangChain 适配和循环的两样新功能也由你手写。这些文件 AI 不写，卡住了来问。工具、题目、评分程序、MCP 服务端、LangGraph 基线、测试和文档是 AI 助手写的。详见 `AGENTS.md`。
 
 **环境**：在 `D:\CS\Code\handloop` 下，用 `D:\Software\Anaconda\envs\llms` 里的 Python（下面写成 `python`）。Ollama 要开着，模型是 `qwen3:8b`。
 
@@ -12,7 +12,13 @@
 | 3 | 报错交回模型、重复调用检测、结束前检查 | `tests/test_loop_step3.py`，11 个 | `--label step3 --feedback-errors --detect-repeats --finish-check` |
 | 4 | 上下文压缩 | `tests/test_loop_step4.py`，5 个 | 见第 4 步 |
 | 5 | 不写代码：看结果、读失败的轨迹、写 README 的对比表 | — | `summary` |
+| 6 | 循环外的包装：失败重试 `retrying()`、人工审批 `approving()`（`handloop/middleware.py`） | `tests/test_middleware.py`，10 个 | 不评测，用 `python -m handloop s01 --approve` 看 |
+| 7 | MCP 客户端，只用标准库（`handloop/mcp_client.py`） | `tests/test_mcp_client.py`，12 个 | `--tools mcp` |
+| 8 | LangChain 适配：让你的循环跑在任何 LangChain 模型上（`handloop/lc.py`） | `tests/test_lc.py`，13 个 | `--chat langchain` |
+| 9 | 改循环本身：接着上一轮对话 `history`、只读工具并行 `parallel_safe`（`handloop/loop.py`） | `tests/test_loop_step9.py`，10 个 | `--parallel` |
+| 10 | 不写代码：四组对照实验、README 的新表、简历 | — | `summary` |
 
+第 6–10 步的顺序和时间安排见[第二部分](#第二部分把-handloop-做成能讲-agent-开发的项目第-610-步)。LangGraph 版的对照实验不做（12-12 决定，太慢），只读基线代码、准备问答。
 每个函数具体要做什么，写在函数的说明（docstring）里。这里讲思路。
 
 ### 实验怎么跑得快
@@ -150,6 +156,316 @@
 3. 在 README 里写对比表，每个数字注明日期和设置。
 
 **能讲的故事**：同一个模型、同样的工具，只改 Harness（循环和它的功能），修好率变了多少；哪样功能最有用；哪些失败是 Harness 解决不了、要换模型或改提示的；开思考和加检查，哪个更划算。
+
+---
+
+# 第二部分：把 Handloop 做成能讲 Agent 开发的项目（第 6–10 步）
+
+写于 2026-12-12。第 2–5 步证明了"我能手写循环，并且量过每样功能值多少"。中小公司招 Agent 开发，还会问另外三样：**MCP**、**LangChain / LangGraph**、**上线要考虑的事**（重试、人工确认、会话、并发）。第 6–9 步每步补一样，做法和前面一样：你手写核心，助手写规格、验收测试和评测开关，每一步都留下一个量出来的数字或一个能演示的命令。
+
+**原则没变**：
+
+- 每个要你写的文件开头写着 `YOU WRITE THIS FILE BY HAND`，函数的说明（docstring）就是规格，函数体现在是 `raise NotImplementedError`。
+- 验收测试已经写好，现在是失败的。写对一步，那一步的测试全过，其他步不受影响。
+- 助手自己写过一份参考实现来验证这些测试没写错，但它不在这个仓库里，也不会给你看。卡住了问思路，不要代码。
+- 第 9 步要改 `loop.py`。助手不动这个文件，所以新参数的规格写在本指南里，你自己加到函数签名和说明里。
+
+**环境**：`llms` 环境里已经有 `mcp`、`langchain`、`langchain-ollama`，不用再装。第 7 步你的客户端不许 import `mcp` 包；服务端和测试会用到它。
+
+## 顺序和时间
+
+离春节大约七周。按下面的顺序做，前三周做完代码，后面留给实验、README 和面试稿。
+
+| 周 | 做什么 | 为什么排在这里 |
+| --- | --- | --- |
+| 第 1 周（12-13 起） | 第 6 步（半天）；第 7 步 MCP 客户端 | 第 6 步最短，先把"包装函数"这个手法练熟。MCP 是现在 Agent 岗位问得最多的协议，而且手写一遍只要标准库 |
+| 第 2 周 | 第 8 步 LangChain 适配 | 换模型（DeepSeek、通义、OpenAI）是公司里的日常需求；写的过程会把"各家工具调用格式差在哪"弄清楚 |
+| 第 3 周 | 第 9 步 改循环（`history` 必做，`parallel_safe` 时间不够可以只做前者） | 多轮对话和并行是"循环本身"的功能，放在后面是因为它要改你已经测过的代码 |
+| 第 4 周 | 第 10 步：四组对照实验、README、简历；读 LangGraph 基线，准备那一节的问答 | 数字出来以后才能写简历 |
+| 第 5–7 周 | 面试稿：每步的"面试要能答"、项目的 1 分钟版和 3 分钟版 | — |
+
+如果时间只够做一步：做第 7 步。
+
+---
+
+## 第 6 步：循环外的包装（`handloop/middleware.py`）
+
+### 先看懂：为什么不改循环
+
+`loop.run()` 的 `chat` 和 `call_tool` 都是参数。所以"每次模型调用前后做点事"和"每次工具调用前后做点事"都不用改循环：写一个函数，收进旧的 `chat`，返回一个新的 `chat`，新的在里面调旧的。评测用的 `Recorder`（`eval/run_eval.py`）和助手写的 `Tracer`（`handloop/harness.py`）都是这么做的，可以先读它们。
+
+框架里这叫中间件（middleware）或回调（callback）。LangChain 1.x 的 `create_agent` 有 `middleware` 参数，做的是同一件事。
+
+### 要写的两个函数
+
+1. **`retrying(chat, attempts=3, first_wait=1.0, sleep=time.sleep)`**：请求失败时等一会儿再试，每次等的时间翻倍（1 秒、2 秒、4 秒）。
+   - 重试的：`RuntimeError`（你的 `chat()` 在 HTTP 出错时抛的）和 `OSError`（连接失败；`URLError` 是它的子类）。
+   - **不重试超时**。超时有两种样子：直接抛 `TimeoutError`（读回复时超时），或 `URLError`，它的 `.reason` 是 `TimeoutError`（连接时超时）。README 里写过，开思考时模型有时一直想不完，撞到 300 秒上限；再试一次多半还是 300 秒。
+   - 其他异常（代码写错了的 `KeyError` 之类）不要接。
+2. **`approving(call_tool, needs_approval, ask)`**：`needs_approval` 里的工具在执行前先调 `ask(名字, 参数)`。返回 `True` 就执行；返回 `False` 就不执行，抛 `ToolError`，消息以 `Not allowed:` 开头。
+   - 为什么抛 `ToolError` 而不是返回一段文字：这样"拒绝以后怎么办"仍然由循环决定。开了 `feedback_errors`，模型会读到拒绝、换个做法；没开，运行就停下。
+
+### 怎么验证
+
+1. `python -m pytest tests/test_middleware.py`
+2. `python -m handloop s01 --approve`：每次 `edit_file` 前会在终端问你 y/N。拒绝一次，看模型接下来怎么做。
+3. `python -m handloop s01 --trace run.jsonl`：`Tracer` 把每次模型调用和工具调用写成一行 JSON，带耗时。之后查"时间花在哪"就读这个文件。
+
+### 面试里要能答的
+
+- 重试该放在哪一层？（模型请求这一层。工具报错不重试，交回模型，因为同样的参数再调一次还是同样的错）
+- 哪些错误不该重试？为什么超时不重试？如果是付费 API 的 429（限流）呢？（该重试，并且要读响应里的 `Retry-After`）
+- 指数退避为什么要翻倍？很多客户端同时重试会怎样？（一起撞上来，所以实际还要加随机抖动 jitter）
+- 人工确认放在哪？哪些工具需要？（有副作用的：写文件、发消息、花钱。只读的不需要）
+- 用户拒绝以后，模型应该看到什么？
+
+---
+
+## 第 7 步：MCP 客户端（`handloop/mcp_client.py`）
+
+### 先看懂：MCP 在线上长什么样
+
+MCP（Model Context Protocol）解决的问题：工具写一次，任何支持 MCP 的程序（Claude Desktop、Cursor、你的循环）都能用，不用为每个程序各写一遍接入代码。它**不改变**模型调用工具的方式：模型看到的仍然是第 2 步那种工具说明，仍然只输出名字和参数。变的只是"你的程序怎么拿到工具列表、怎么执行工具"：从直接调 Python 函数，变成向另一个进程发请求。
+
+消息格式是 JSON-RPC 2.0。stdio 传输时，客户端把服务端作为子进程启动，**每条消息是一行 JSON**，请求写进它的 stdin，回复从它的 stdout 读。
+
+**请求**有 `id`，要等回复；**通知**没有 `id`，不回复。
+
+握手，三条消息：
+
+```json
+→ {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "handloop", "version": "0.1"}}}
+← {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {...}}}
+→ {"jsonrpc": "2.0", "method": "notifications/initialized"}
+```
+
+取工具列表：
+
+```json
+→ {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
+← {"jsonrpc": "2.0", "id": 2, "result": {"tools": [{"name": "read_file", "description": "Return the whole text of one file.", "inputSchema": {"type": "object", "properties": {"path": {...}}, "required": ["path"]}}]}}
+```
+
+`inputSchema` 就是 Ollama 要的 `parameters`，只是外面包的那层名字不一样。`to_tool_spec()` 做的就是换这层包装。
+
+调用工具：
+
+```json
+→ {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "read_file", "arguments": {"path": "nope.py"}}}
+← {"jsonrpc": "2.0", "id": 3, "result": {"content": [{"type": "text", "text": "There is no file 'nope.py'. Call list_files to see the files."}], "isError": true}}
+```
+
+**两种错误要分开**，这是这一步最要紧的概念：
+
+| 哪种 | 长什么样 | 意思 | 你抛什么 |
+| --- | --- | --- | --- |
+| 工具执行失败 | 有 `result`，里面 `"isError": true` | 工具跑了，结果是失败（文件不存在、`old_text` 没找到） | `ToolError`：循环开了 `feedback_errors` 就交回模型，模型能改 |
+| 协议错误 | 没有 `result`，有 `"error": {"code": ..., "message": ...}` | 请求本身有问题，或服务端坏了 | `RuntimeError`：模型改不了，程序该停 |
+
+这和第 3 步问过的"哪些错误该交回模型，哪些该让程序停"是同一个问题，MCP 在协议里把它分成了两种。
+
+服务端在回复之前可能先发别的行（比如日志通知 `notifications/message`）。所以读回复时不能假设"下一行就是答案"：要一直读，直到读到 `id` 和你发出去的一样的那行。
+
+### 要写什么
+
+`to_tool_spec(tool)` 和 `McpClient` 的 `start()`、`call_tool()`、`close()`。规格在函数说明里。用 `subprocess.Popen`、`json`，文本模式，`encoding="utf-8"`；每写一行要 `flush()`。大约 60 行。
+
+建议的顺序：先写一个私有方法"发一个请求、等它的回复"，`start()` 和 `call_tool()` 都用它。
+
+对面的服务端是 `handloop/mcp_server.py`（助手写的，用官方 SDK）。你的客户端能和它对上，说明讲的是真协议。读一遍它，只有 50 行，面试会问"服务端怎么写"。
+
+### 怎么验证
+
+1. `python -m pytest tests/test_mcp_client.py`。12 个测试分两组：一组对真服务端；一组对 `tests/fake_mcp_server.py`，这个假服务端故意刁难：没收到 `notifications/initialized` 就拒绝请求，每次回复前先发一条日志通知，还有一个工具会让它直接退出。
+2. `python -m handloop s01 --mcp`：同一个循环，工具全部经 MCP。
+3. 看一眼线上的消息：在你的"发请求"方法里临时把发出和收到的每一行打印到 stderr，跑一次第 2 条命令。
+
+### 实验
+
+```
+python eval/run_eval.py run --label step7_direct --no-think --feedback-errors --detect-repeats --finish-check
+python eval/run_eval.py run --label step7_mcp    --no-think --feedback-errors --detect-repeats --finish-check --tools mcp
+python eval/run_eval.py summary results/step7_direct.json results/step7_mcp.json
+```
+
+`step7_direct` 和 12-12 的 `step3_all` 设置相同，重跑是为了让两组在同一天、同一台机器上比时间。`summary` 现在多一行，把每次运行的时间拆成"等模型"和"在工具里"，并给出每次工具调用平均多少毫秒。
+
+看什么：
+
+- 修好率应该一样（模型看到的工具说明逐字相同）。不一样就要查原因，不能只写"差不多"。
+- 每次工具调用多花多少毫秒；每次运行启动服务端进程花多少（`seconds per run` 减去模型和工具的时间）。
+- 结论照实写。预计是"修好率不变，每次调用多几毫秒，每次运行多一两秒启动"，但以你量到的为准。
+
+**这一步有一个现成的故事**：经 MCP 以后，Harness 看不到 `Workspace` 里的计数器了，结束前检查没法再读"改过文件没有、跑过测试没有"。`handloop/harness.py` 的 `FinishTracker`（助手写的）改成从经过它的工具调用里推出这三件事。读懂它，面试时能讲："工具搬到别的进程以后，Harness 能知道的只有调用记录"。
+
+助手写服务端时还踩了一个坑，也值得会讲：服务端里 `run_tests` 启动的 pytest 子进程默认继承了父进程的 stdin，而那正是 MCP 收请求的管道，在 Windows 上会卡到 60 秒超时。修法是给子进程 `stdin=subprocess.DEVNULL`（`handloop/tools.py` 的 `run_pytest`）。stdio 服务端的通病：stdout 只能写协议消息，日志要写 stderr；子进程不能碰这两个管道。
+
+### 面试里要能答的
+
+- MCP 和 function calling 是什么关系？（不是替代。function calling 是模型和你的程序之间的约定；MCP 是你的程序和工具提供方之间的约定）
+- 一次工具调用，从模型输出到拿到结果，中间经过哪几条消息？
+- `isError` 和 JSON-RPC `error` 的区别？各自该怎么处理？
+- 为什么握手里要有 `notifications/initialized`？`protocolVersion` 对不上怎么办？
+- stdio 和 Streamable HTTP 两种传输各用在哪？（本机子进程；远程服务，多个客户端，要鉴权）
+- 除了工具，MCP 还有什么？（resources、prompts；服务端还能反过来请客户端做 sampling）知道有就行，这个项目只用了工具。
+- 接别人的 MCP 服务端有什么风险？（工具说明是写给模型看的文字，可以夹带指令；所以要有白名单和第 6 步的人工确认）
+- 你的客户端还缺什么？（读回复没有超时；没处理服务端发来的请求；一次只能有一个请求在路上）
+
+---
+
+## 第 8 步：LangChain 适配（`handloop/lc.py`）
+
+### 先看懂：格式差在哪
+
+你的循环说的是 Ollama 的格式。LangChain 把各家模型包成同一个接口：消息是对象（`SystemMessage`、`HumanMessage`、`AIMessage`、`ToolMessage`），`model.invoke(消息列表)` 返回一条 `AIMessage`。写了适配，你的循环就能跑在任何 LangChain 支持的模型上，循环一行不改。
+
+差别主要在一处：**工具调用的 id**。
+
+| | Ollama（你的循环） | LangChain（以及 OpenAI、DeepSeek、通义的接口） |
+| --- | --- | --- |
+| 模型要调工具 | `{"function": {"name": ..., "arguments": {...}}}`，没有 id | `{"name": ..., "args": {...}, "id": "call_abc"}` |
+| 工具结果 | `{"role": "tool", "tool_name": ..., "content": ...}`，没有 id | `ToolMessage(content=..., tool_call_id="call_abc")`，必须有 id，而且要和上面的对上 |
+
+你的循环不存 id，怎么对上？两点：
+
+1. 循环把模型的消息**原样**放回历史（第 2 步的要求）。所以 `from_langchain()` 可以把 id 多塞在那条消息的每个调用里，循环会替你带着。
+2. 循环按顺序回答每个调用（开了重复检测也会回一条）。所以一条 assistant 消息后面的第 n 条 tool 消息，回答的就是它的第 n 个调用。
+
+用你自己的 `ollama.chat()` 产生的历史没有 id，这时给每个调用编一个，全历史不重复就行。
+
+### 要写的四个函数
+
+`to_langchain()`、`from_langchain()`、`chat_from_langchain()`、`tools_from_langchain()`。规格在函数说明里。前两个是纯转换，先写它们。
+
+### 怎么验证
+
+1. `python -m pytest tests/test_lc.py`。用的是假模型，不需要服务也不需要 key。
+2. `python -m handloop s01 --llm ollama:qwen3:8b`：同一个本地模型，经 LangChain 的 `ChatOllama` 和你的适配。
+3. 有 key 的话换一家试试，key 放环境变量，不要写进代码或命令行：`OPENAI_API_KEY`、`OPENAI_BASE_URL`（DeepSeek、通义的兼容接口都用这两个），然后 `python -m handloop s01 --llm openai:deepseek-chat`。
+
+### 实验
+
+```
+python eval/run_eval.py run --label step8_langchain --no-think --feedback-errors --detect-repeats --finish-check --chat langchain
+python eval/run_eval.py summary results/step7_direct.json results/step8_langchain.json
+```
+
+同一个模型、同样的设置，只把"怎么调模型"从你手写的 `chat()` 换成 `ChatOllama` 加你的适配。修好率应该一样；不一样就读两边发出去的请求差在哪（`ChatOllama` 的默认参数可能和你的不同），这本身就是一个发现。时间上看每次模型调用多了多少。
+
+### 面试里要能答的
+
+- LangChain 的消息类型有哪几种？`AIMessage` 里工具调用放在哪？
+- 为什么工具结果要带 `tool_call_id`？一次回复里有两个调用时，没有 id 会出什么问题？
+- 你的循环不存 id，适配是怎么对上的？这个做法依赖循环的哪两个性质？
+- `bind_tools` 做了什么？（把工具说明转成这家模型的格式，附在每次请求上）
+- 换一家模型，除了格式还有什么会变？（token 怎么算、有没有思考字段、会不会一次返回多个调用、参数是字符串还是对象）
+- 什么时候用 LangChain，什么时候直接调 HTTP？（要支持多家模型、要用现成的集成时用；只调一家、要看清每个字节时直接调）
+
+---
+
+## LangGraph：只读，不写，不做对照
+
+2026-12-12 决定不做 LangGraph 版的对照实验（太慢），所以没有"自己搭图"这一步。但公司大概率用框架，面试会问，下面这些要能答。读 `eval/langgraph_agent.py`（助手写的基线，80 行）就够：
+
+- **状态**：一个字典，这里主要是消息列表。`MessagesState` 规定节点返回的 `{"messages": [...]}` 是追加到列表后面，不是替换（这叫 reducer）。
+- **节点**：一个函数，收状态，返回要更新的部分。`agent` 节点调模型，`tools` 节点（`ToolNode`）执行工具。
+- **边**：下一步去哪。条件边是一个函数，看状态决定去哪个节点。你的 `for` 循环里的 `if not tool_calls` 就是基线里的条件边 `tools_condition`。
+- **框架有、你的循环没有的**：存档（checkpointer，每走一步把状态按 `thread_id` 存一份，多轮对话、崩溃恢复、人工确认都靠它）和中断（走到某个节点前停下，等人看过再接着走）。你的第 6 步审批和第 9 步 `history` 是这两样的手写版。
+
+面试要能答：
+
+- LangChain 和 LangGraph 各管什么？（前者是模型、消息、工具的统一接口；后者是把多步流程写成带状态的图）
+- checkpointer 存的是什么？`thread_id` 是干什么的？人工确认为什么需要它？
+- 你的结束前检查放进图里该怎么做？（加一个节点和一条条件边：模型不再要工具时先到检查节点，不通过就加一条消息回到模型节点。只说思路，这个项目没有做）
+- 什么时候手写循环，什么时候用 LangGraph？（12-11 量过：只有循环、关掉思考时，两边都是 40%。所以选哪个取决于要不要存档、暂停、多个 Agent 这些框架现成给的东西，和团队能不能看懂、调试得动）
+- `recursion_limit` 和你的 `max_steps` 是什么关系？（图走一步算一次；一轮"模型加工具"是两步）
+
+---
+
+## 第 9 步：改循环本身（`handloop/loop.py`）
+
+前面几步都没改循环。这两样功能改变的是循环**从哪开始**和**怎么执行一批工具**，包装做不到，只能改 `run()`。助手不改这个文件，所以规格写在这里；你把两个参数加到函数签名和说明里。
+
+改之前先跑一遍 `python -m pytest tests/test_loop.py tests/test_loop_step3.py tests/test_loop_step4.py`，记下是 23 个通过。改完这 23 个必须仍然通过。
+
+### `history`：接着上一轮说
+
+**规格**：`run(..., history: list[dict] | None = None)`。
+
+- `None`（默认）：和现在一样，历史从 system、user 两条开始。
+- 给了一个列表（上一次 `run()` 返回的 `result["messages"]`）：历史是这个列表的**副本**，后面加一条 `{"role": "user", "content": prompt}`。`system_prompt` 这次不用，因为旧历史的第一条已经是它。
+- 不能改动传进来的那个列表（调用方可能还要用）。
+- 返回值不变：`messages` 是完整的历史，旧的在前。
+
+这就是多轮对话：模型本身不记事，"记忆"就是你每次把历史再发一遍。LangGraph 的 checkpointer 做的是同一件事，只是它替你存。
+
+想一想，写完后答得出来：第 4 步的压缩在第二轮里还正常吗？（`prompt_eval_count` 是每次 `run()` 里重新开始记的；旧历史里已经被压缩掉的工具结果仍然是压缩过的）
+
+### `parallel_safe`：只读工具并行
+
+**规格**：`run(..., parallel_safe: set[str] | None = None)`。
+
+- `None`（默认）：和现在一样，一个一个按顺序执行。
+- 一次回复里有 2 个以上工具调用，并且**每一个**的名字都在 `parallel_safe` 里：这些调用同时执行（`concurrent.futures.ThreadPoolExecutor`）。
+- 只要有一个不在集合里：整批按顺序执行，和现在一样。
+- **结果的顺序**：tool 消息按调用在回复里的顺序追加，不按谁先跑完。（第 8 步靠的就是这个顺序）
+- **重复检测**：先按顺序判断每个调用是不是和它前一个相同；重复的不执行，回 `Repeated call:` 那条；其余的并行执行。
+- **报错**：开了 `feedback_errors`，每个失败的调用各自得到一条 `"Error: ..."`，其他调用的结果照常保留。没开，异常抛出去。
+
+为什么"有一个不安全就整批顺序执行"：`read_file` 和 `edit_file` 同时跑，读到的是改之前还是改之后说不准。只读的工具之间没有这个问题。
+
+### 怎么验证
+
+1. `python -m pytest tests/test_loop_step9.py`，然后把前面三个文件的 23 个也再跑一遍。
+2. `python -m handloop s01 --interactive`：修完以后可以接着打字提要求（"再加一个空列表的测试"），用的就是 `history`。
+
+### 实验
+
+```
+python eval/run_eval.py run --label step9_parallel --no-think --feedback-errors --detect-repeats --finish-check --parallel
+python eval/run_eval.py summary results/step7_direct.json results/step9_parallel.json
+```
+
+先在 `results/step7_direct.json` 里数一数：一次回复里有两个以上工具调用的情况有多少？（看 `calls` 和 `model_calls`：工具调用数比模型调用数多出来的那部分）如果 qwen3:8b 几乎从不一次要两个工具，并行就用不上，结论就照实写"这个模型在这些题上用不上"，和第 3 步的重复检测一样。经 MCP 时还要注意：你的客户端一次只能有一个请求在路上，并行调用它会怎样？（要么加锁退回顺序，要么给每个请求配一个等待的位置；想清楚再决定做不做）
+
+### 面试里要能答的
+
+- 模型没有记忆，多轮对话是怎么实现的？历史越来越长怎么办？
+- 哪些工具调用可以并行？你怎么判断的？结果的顺序为什么要保持？
+- Python 有 GIL，用线程并行有用吗？（有。这些工具的时间花在读文件、等子进程、等网络上，等的时候 GIL 是放开的）
+- 并行以后，一个调用失败，其他的怎么办？
+
+---
+
+## 第 10 步：对照实验、README、简历
+
+四组实验都加 `--no-think`，每组 90 次运行，各几分钟到十几分钟。同一天跑完。
+
+| 标签 | 和 `step7_direct` 比，只变了什么 | 回答什么问题 |
+| --- | --- | --- |
+| `step7_direct` | 基准（和 `step3_all` 设置相同） | — |
+| `step7_mcp` | 工具经 MCP | 协议这一层花多少时间，修好率变不变 |
+| `step8_langchain` | 模型经 LangChain | 适配有没有改变行为 |
+| `step9_parallel` | 只读工具并行 | 这个模型用不用得上 |
+
+1. 跑完后 `python eval/run_eval.py summary results/step7_direct.json results/step7_mcp.json results/step8_langchain.json results/step9_parallel.json`。
+2. 修好率和基准不一样的每一组，挑两三道不一样的题读轨迹，写清原因。
+3. README 加一节"同一个循环，换掉周围的东西"，一张表，每个数字注明文件和日期。告诉助手数字出来了，README 由助手按 `results/` 里的文件更新。
+4. 简历的 Handloop 条目到这时才改。现在的两行讲的是第 2–5 步；新的一行大致是"手写 MCP 客户端和 LangChain 适配，同一个循环直接调工具、经 MCP、经 LangChain 各跑 90 次，修好率 X/X/X"。X 没量出来之前不写。
+
+**能讲的故事**（比第 5 步多出来的）：循环只依赖两个函数，`chat` 和 `call_tool`。所以工具可以搬到别的进程（MCP），模型可以换成任何一家（LangChain），重试、审批、追踪可以一层层包上去，循环都不用改；量出来行为也没变。真正要改循环的只有两样：从哪开始（`history`）和一批工具怎么执行（并行）。
+
+---
+
+## 这个项目没有覆盖的
+
+面试"Agent 开发"还常问这些，Handloop 里没有，要另外准备（`D:\九州大学\job\国内Agent实习_面试准备.md` 第 12、13 节有一部分）：
+
+- **RAG**：切分、向量检索、重排、怎么评测检索质量。中小公司做知识库问答的很多，问到的可能性不低。
+- **多 Agent**：主从、交接（handoff）、什么时候值得拆。
+- **流式输出**：需要改 `ollama.chat()`（`"stream": true`，逐行读）。可以作为第 12 步自己加，没有写验收测试。
+- **部署**：把循环包成 HTTP 服务、并发的会话怎么隔离、限流和计费。Context Bridge 项目里的会话和 worker 池可以拿来讲。
+- **提示注入和权限**：第 6、7 步各提到一句，值得单独准备一个回答。
 
 ---
 

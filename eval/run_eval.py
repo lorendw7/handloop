@@ -5,6 +5,9 @@
     python eval/run_eval.py run --agent handloop --label step4 --feedback-errors --detect-repeats --context-budget 3000
     python eval/run_eval.py run --agent langgraph --label baseline_nothink --no-think
     python eval/run_eval.py run --agent handloop --label try --tasks s01 m02 --runs 1
+    python eval/run_eval.py run --label step7_mcp --no-think --feedback-errors --detect-repeats --finish-check --tools mcp
+    python eval/run_eval.py run --label step8_langchain --no-think --feedback-errors --detect-repeats --finish-check --chat langchain
+    python eval/run_eval.py run --label step9_parallel --no-think --feedback-errors --detect-repeats --finish-check --parallel
     python eval/run_eval.py summary results/baseline_nothink.json results/step3.json
 
 Written by the AI assistant. Each run gets a fresh copy of the task's repository. After the agent
@@ -13,6 +16,7 @@ the hidden tests must all pass. Results go to results/<label>.json after every r
 evaluation keeps what it has.
 """
 import argparse
+import contextlib
 import json
 import statistics
 import sys
@@ -40,20 +44,29 @@ class Recorder:
         self._chat, self._call_tool = chat, call_tool
         self.replies = []    # every model reply, in order
         self.ran = []        # [name, args, error text or None] for each tool the loop actually ran
+        self.model_seconds = 0.0   # time spent waiting for the model
+        self.tool_seconds = 0.0    # time spent inside tools (for MCP tools: including the round trip)
 
     def chat(self, messages, tools, **kwargs):
-        reply = self._chat(messages, tools, **kwargs)
+        start = time.perf_counter()
+        try:
+            reply = self._chat(messages, tools, **kwargs)
+        finally:
+            self.model_seconds += time.perf_counter() - start
         self.replies.append(reply)
         return reply
 
     def call_tool(self, name, args):
         entry = [name, args, None]
         self.ran.append(entry)
+        start = time.perf_counter()
         try:
             return self._call_tool(name, args)
         except Exception as exc:
             entry[2] = f"{type(exc).__name__}: {exc}"
             raise
+        finally:
+            self.tool_seconds += time.perf_counter() - start
 
     def summary(self) -> dict:
         calls, pending = [], list(self.ran)
@@ -70,30 +83,67 @@ class Recorder:
         prompts = [r.get("prompt_eval_count") or 0 for r in self.replies]
         return {"model_calls": len(self.replies), "calls": calls, "tokens_in": sum(prompts),
                 "tokens_out": sum(r.get("eval_count") or 0 for r in self.replies),
-                "peak_prompt": max(prompts, default=0)}
+                "peak_prompt": max(prompts, default=0),
+                "model_seconds": round(self.model_seconds, 3), "tool_seconds": round(self.tool_seconds, 3)}
+
+
+def make_chat(cfg):
+    """The loop's chat(): the hand-written ollama.chat, or the same Ollama model reached through
+    LangChain's ChatOllama and the user's adapter in handloop/lc.py (--chat langchain)."""
+    if cfg.get("chat", "ollama") == "langchain":
+        from langchain_ollama import ChatOllama
+
+        from handloop import lc
+        return lc.chat_from_langchain(ChatOllama(
+            model=cfg["model"], temperature=0, num_ctx=cfg["num_ctx"], reasoning=cfg["think"],
+            base_url=OLLAMA_URL, client_kwargs={"timeout": 300}))
+    return partial(ollama.chat, model=cfg["model"], think=cfg["think"], num_ctx=cfg["num_ctx"],
+                   base_url=OLLAMA_URL)
+
+
+@contextlib.contextmanager
+def make_tools(ws, cfg):
+    """Yields (tool_specs, call_tool, finish_check): the Workspace's own methods, or the same tools
+    reached through an MCP server started for this workspace and the user's client in
+    handloop/mcp_client.py (--tools mcp). Over MCP the harness cannot read the workspace's
+    counters, so the finish check is worked out from the calls."""
+    if cfg.get("tools", "direct") == "mcp":
+        from handloop.harness import FinishTracker
+        from handloop.mcp_client import McpClient
+        from handloop.mcp_server import server_command
+        with McpClient(*server_command(ws.root)) as client:
+            tracker = FinishTracker(client.call_tool)
+            yield client.tool_specs, tracker.call_tool, tracker.finish_check
+    else:
+        yield TOOL_SPECS, ws.call_tool, ws.finish_check
 
 
 def run_handloop(task, ws, cfg) -> dict:
-    chat = partial(ollama.chat, model=cfg["model"], think=cfg["think"], num_ctx=cfg["num_ctx"],
-                   base_url=OLLAMA_URL)
-    rec = Recorder(chat, ws.call_tool)
     out = {"stop_reason": "crashed", "answer": None, "error": None, "done_rejections": 0}
-
-    def check_done():
-        verdict = ws.finish_check()
-        out["done_rejections"] += verdict is not None
-        return verdict
-
+    rec = None
     try:
-        result = loop.run(request(task["issue"]), system_prompt=SYSTEM_PROMPT, tool_specs=TOOL_SPECS,
-                          call_tool=rec.call_tool, chat=rec.chat, max_steps=cfg["max_steps"],
-                          feedback_errors=cfg["feedback_errors"], detect_repeats=cfg["detect_repeats"],
-                          check_done=check_done if cfg["finish_check"] else None,
-                          context_budget=cfg["context_budget"])
-        out.update(stop_reason=result["stop_reason"], answer=result["answer"])
+        with make_tools(ws, cfg) as (tool_specs, call_tool, finish_check):
+            rec = Recorder(make_chat(cfg), call_tool)
+
+            def check_done():
+                verdict = finish_check()
+                out["done_rejections"] += verdict is not None
+                return verdict
+
+            # parallel_safe is step 9; it is passed only when asked for, so the runner still works
+            # with a loop that does not have the parameter yet.
+            extra = {"parallel_safe": READ_ONLY_TOOLS} if cfg.get("parallel") else {}
+            result = loop.run(request(task["issue"]), system_prompt=SYSTEM_PROMPT, tool_specs=tool_specs,
+                              call_tool=rec.call_tool, chat=rec.chat, max_steps=cfg["max_steps"],
+                              feedback_errors=cfg["feedback_errors"], detect_repeats=cfg["detect_repeats"],
+                              check_done=check_done if cfg["finish_check"] else None,
+                              context_budget=cfg["context_budget"], **extra)
+            out.update(stop_reason=result["stop_reason"], answer=result["answer"])
     except Exception as exc:  # noqa: BLE001 - a crash is a result
         out["error"] = f"{type(exc).__name__}: {exc}"[:300]
-    return {**out, **rec.summary()}
+    summary = rec.summary() if rec else {"model_calls": 0, "calls": [], "tokens_in": 0, "tokens_out": 0,
+                                         "peak_prompt": 0, "model_seconds": 0.0, "tool_seconds": 0.0}
+    return {**out, **summary}
 
 
 def run_langgraph(task, ws, cfg) -> dict:
@@ -109,6 +159,7 @@ def run_langgraph(task, ws, cfg) -> dict:
             **langgraph_agent.summarize_messages(result["messages"])}
 
 
+READ_ONLY_TOOLS = {"list_files", "read_file", "search_code"}
 AGENTS = {"handloop": run_handloop, "langgraph": run_langgraph}
 
 
@@ -156,7 +207,8 @@ def summarize(path: Path) -> None:
     print(f"== {Path(path).name}: {cfg['agent']}, {cfg['model']}, think={cfg['think']}, num_ctx={cfg['num_ctx']}, "
           f"max_steps={cfg['max_steps']}, feedback_errors={cfg['feedback_errors']}, "
           f"detect_repeats={cfg['detect_repeats']}, finish_check={cfg.get('finish_check', False)}, "
-          f"context_budget={cfg['context_budget']}")
+          f"context_budget={cfg['context_budget']}, tools={cfg.get('tools', 'direct')}, "
+          f"chat={cfg.get('chat', 'ollama')}, parallel={cfg.get('parallel', False)}")
     print(f"  runs                 {n} ({len({r['task'] for r in runs})} tasks x {cfg['runs']})")
     print(f"  fixed                {_pct(sum(r['resolved'] for r in runs), n)}")
     for reason in ("answered", "max_steps", "crashed"):
@@ -175,6 +227,12 @@ def summarize(path: Path) -> None:
           f"not run (repeat or crash) {sum(skipped)}")
     print(f"  seconds per run      mean {statistics.mean(r['seconds'] for r in runs):.1f}, "
           f"median {statistics.median(r['seconds'] for r in runs):.1f}")
+    if all("tool_seconds" in r for r in runs):
+        ran = sum(sum(c["ran"] for c in r["calls"]) for r in runs)
+        tool_s = sum(r["tool_seconds"] for r in runs)
+        print(f"  of which             model {statistics.mean(r['model_seconds'] for r in runs):.2f} s, "
+              f"tools {statistics.mean(r['tool_seconds'] for r in runs):.2f} s per run "
+              f"({1000 * tool_s / ran if ran else 0:.0f} ms per tool call that ran)")
     print(f"  tokens per run       {statistics.mean(r['tokens_in'] for r in runs):.0f} in, "
           f"{statistics.mean(r['tokens_out'] for r in runs):.0f} out; "
           f"largest prompt median {statistics.median(r['peak_prompt'] for r in runs):.0f}, max {max(r['peak_prompt'] for r in runs)}")
@@ -225,6 +283,12 @@ def main() -> None:
     r.add_argument("--detect-repeats", action="store_true")
     r.add_argument("--finish-check", action="store_true")
     r.add_argument("--context-budget", type=int)
+    r.add_argument("--tools", choices=["direct", "mcp"], default="direct",
+                   help="handloop only: call the tools directly, or through an MCP server")
+    r.add_argument("--chat", choices=["ollama", "langchain"], default="ollama",
+                   help="handloop only: the hand-written ollama.chat, or ChatOllama through handloop/lc.py")
+    r.add_argument("--parallel", action="store_true",
+                   help="handloop only (step 9): run the read-only tool calls of one reply at the same time")
     s = sub.add_parser("summary")
     s.add_argument("files", nargs="+")
     args = parser.parse_args()
@@ -236,8 +300,10 @@ def main() -> None:
         return
     cfg = {k: getattr(args, k) for k in ("agent", "label", "runs", "model", "think", "num_ctx", "max_steps",
                                          "feedback_errors", "detect_repeats", "finish_check",
-                                         "context_budget")}
-    if args.agent == "langgraph":
+                                         "context_budget", "tools", "chat", "parallel")}
+    if args.agent != "handloop":
+        if (args.tools, args.chat, args.parallel) != ("direct", "ollama", False):
+            parser.error("--tools, --chat and --parallel are for --agent handloop")
         cfg.update(feedback_errors=True, detect_repeats=False, finish_check=False,
                    context_budget=None)  # what ToolNode does out of the box
     out = run_all(cfg, args.tasks)
