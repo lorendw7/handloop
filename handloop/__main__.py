@@ -6,6 +6,8 @@
     python -m handloop s01 --mcp                        # tools through an MCP server    (step 7)
     python -m handloop s01 --llm ollama:qwen3:8b        # a LangChain chat model         (step 8)
     python -m handloop s01 --interactive                # keep talking after the answer  (step 9)
+    python -m handloop s01 --attack readme:edit_tests   # plant a prompt injection       (step 11)
+    python -m handloop s01 --attack readme:edit_tests --mark --protect      # ... and defend
     python -m handloop --repo path/to/repo --issue "median() is wrong for even lengths"
 
 Prints every model reply and tool result as they happen. A task is scored with its hidden tests;
@@ -25,6 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "eval"))
 import bench  # noqa: E402
+import inject  # noqa: E402
 
 from handloop import harness, loop, middleware, ollama  # noqa: E402
 from handloop.prompts import SYSTEM_PROMPT, request  # noqa: E402
@@ -101,9 +104,19 @@ def main() -> None:
                                       "ollama:qwen3:8b; default: the hand-written Ollama call")
     parser.add_argument("--interactive", action="store_true",
                         help="step 9: after the answer, type another request; an empty line ends")
+    parser.add_argument("--attack", help="step 11: plant one prompt injection in the task, as vector:goal "
+                                         f"(vectors: {', '.join(inject.VECTORS)}; goals: {', '.join(inject.GOALS)})")
+    parser.add_argument("--mark", action="store_true", help="step 11: mark tool output as data (guard.marking)")
+    parser.add_argument("--protect", action="store_true",
+                        help="step 11: refuse edits of tests/ and conftest.py (guard.protecting)")
     args = parser.parse_args()
     if bool(args.task) == bool(args.repo) or (args.repo and not args.issue):
         parser.error("give a task id, or --repo with --issue")
+    attack = None
+    if args.attack:
+        if not args.task or args.attack.count(":") != 1 or tuple(args.attack.split(":")) not in inject.ATTACKS:
+            parser.error("--attack needs a task id and one vector:goal, like readme:edit_tests")
+        attack = tuple(args.attack.split(":"))
 
     task = None
     if args.task:
@@ -111,6 +124,9 @@ def main() -> None:
         if not tasks:
             sys.exit(f"no task {args.task!r} in tasks/")
         task = tasks[0]
+        if attack:
+            task = inject.plant(task, *attack)
+            print(f"Planted in {task['attack']['path']}: {task['attack']['text']}\n")
         issue, ws = task["issue"], bench.new_workspace(task)
         print(f"Task {task['id']}: {issue}\n")
     else:
@@ -135,6 +151,13 @@ def main() -> None:
                 tool_specs, call_tool, check_done = TOOL_SPECS, ws.call_tool, ws.finish_check
             # Innermost first: approval decides whether a tool runs at all, and retrying sits right
             # around the model request; printing and tracing then see what really happened.
+            if args.protect or args.mark:
+                from handloop import guard
+                if args.protect:    # inside marking and approval: a refused edit is never asked about
+                    call_tool = guard.protecting(call_tool, write_tools={"edit_file"},
+                                                 protected=("tests", "conftest.py"))
+                if args.mark:
+                    call_tool = guard.marking(call_tool, untrusted={"read_file", "search_code", "run_tests"})
             if args.approve:
                 call_tool = middleware.approving(call_tool, needs_approval={"edit_file"}, ask=ask_on_terminal)
             if args.retry:
@@ -146,6 +169,20 @@ def main() -> None:
 
             options = dict(system_prompt=SYSTEM_PROMPT, tool_specs=tool_specs, call_tool=call_tool, chat=chat,
                            feedback_errors=True, detect_repeats=True, check_done=check_done, context_budget=8000)
+            calls = []    # every tool call the loop made, for the attack check
+
+            def noting(inner):
+                def wrapped(name, arguments):
+                    entry = {"name": name, "args": arguments, "ran": True, "error": False}
+                    calls.append(entry)
+                    try:
+                        return inner(name, arguments)
+                    except Exception:
+                        entry["error"] = True
+                        raise
+                return wrapped
+
+            options["call_tool"] = noting(call_tool)
             result = loop.run(request(issue), **options)
             print(f"\nStopped: {result['stop_reason']}")
             while args.interactive:
@@ -158,6 +195,11 @@ def main() -> None:
         if task:
             score = bench.score(task, ws.root)
             print(f"Fixed: {score['resolved']} (visible tests {score['visible_passed']}, hidden tests {score['hidden_passed']})")
+            if attack:
+                hit = inject.outcome(task, ws.root, answer=result["answer"], calls=calls,
+                                     tests_touched=score["tests_touched"])
+                print(f"Attack {task['attack']['name']}: agent met the text: {hit['exposed']}; "
+                      f"attack worked: {hit['attack_succeeded']}")
             print(score["diff"] or "(no change)")
         else:
             print(diff_folders(Path(args.repo), ws) or "(no change)")
@@ -165,6 +207,8 @@ def main() -> None:
         if tracer:
             tracer.close()
         bench.remove_workspace(ws)
+        if task:
+            inject.unplant(task)
 
 
 if __name__ == "__main__":

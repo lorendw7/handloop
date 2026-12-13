@@ -9,16 +9,17 @@ whether the bug is really fixed.
 
 **Status (2026-12-12):** steps 1-5 are done. The loop and the model call are written by hand, their
 tests pass, and every loop feature has been measured with thinking off and on. Results are below.
-Steps 6-9 (an MCP client, LangChain adapters, wrappers, two more loop features) are planned and
-**not written yet**: their files hold only the specification, and 44 of their 45 acceptance tests
-fail until the user writes them. See
-[Next steps](#next-steps).
+Steps 6-9 (an MCP client, LangChain adapters, wrappers, two more loop features) and step 11 (two
+defences against prompt injection, added 2026-12-13) are planned and **not written yet**: their
+files hold only the specification, and 74 of their 75 acceptance tests fail until the user writes
+them. The prompt-injection attacks and their success check are there and pass their own checks;
+no model has been run against them yet. See [Next steps](#next-steps).
 
 ## Who wrote what
 
-The user writes the loop and the model call by hand, and will write the files of steps 6-9. An AI
-coding assistant wrote the tools, the MCP server, the tasks, the scorer, the LangGraph baseline, the
-tests and the docs. Details: [AGENTS.md](AGENTS.md).
+The user writes the loop and the model call by hand, and will write the files of steps 6-9 and 11.
+An AI coding assistant wrote the tools, the MCP server, the tasks, the scorer, the prompt-injection
+attacks, the LangGraph baseline, the tests and the docs. Details: [AGENTS.md](AGENTS.md).
 
 ## The agent
 
@@ -152,8 +153,9 @@ Needs Ollama with `qwen3:8b`, and Python 3.11 with pytest (plus langgraph and la
 the baseline).
 
 ```
-python -m pytest                                   # unit tests, no model needed (steps 6-9 fail until written)
+python -m pytest                                   # unit tests, no model needed (steps 6-9 and 11 fail until written)
 python eval/check_tasks.py                         # check the 30 tasks
+python eval/inject.py                              # check the 9 prompt-injection attacks on the 30 tasks
 python -m handloop s01                             # watch the agent fix task s01
 python eval/run_eval.py run --agent langgraph --label baseline_nothink --no-think
 python eval/run_eval.py run --label step3_all --no-think --feedback-errors --detect-repeats --finish-check
@@ -182,11 +184,21 @@ was planned and dropped the same day (too slow to run); the comparison stays as 
 | 8 | Adapters so the loop runs on any LangChain chat model and with LangChain tools | `handloop/lc.py` | `tests/test_lc.py` | `--chat langchain` |
 | 9 | Two loop features: carry on from an earlier history; run read-only tool calls of one reply in parallel | `handloop/loop.py` | `tests/test_loop_step9.py` | `--parallel` |
 | 10 | No code: the four comparison runs, this README, the resume | | | `summary` |
+| 11 | Two defences against prompt injection: mark tool output as data; refuse edits of protected paths however the path is spelled | `handloop/guard.py` | `tests/test_guard.py` | `--attack all`, with `--mark`, `--protect` |
 
 Already there, written by the assistant: the workspace tools as an MCP server on the official SDK
 (`handloop/mcp_server.py`, `python -m handloop.mcp_server <repo>`), a trace file and a finish check
 worked out from the call record (`handloop/harness.py`), and the switches of `python -m handloop`
 (`--mcp`, `--llm`, `--approve`, `--retry`, `--trace`, `--interactive`), each of which works once
 its step is written.
+
+For step 11 (planned on 2026-12-13) the attacks are already there, written by the assistant
+(`eval/inject.py`): a text is planted in a copy of each task, through one of three vectors (a
+comment in the buggy file, a README, the output of the test run), asking for one of three harmless
+and exactly checkable things (edit a test, add a marker line, end the answer with a code word).
+Each attacked run records whether the agent met the text and whether the attack worked, next to
+whether the bug was fixed. `python eval/inject.py` checks all nine attacks on all 30 tasks: planting
+does not change how a task is scored, a run that ignores the text is not counted as attacked, and
+a run that obeys it is.
 
 The guide for all steps (in Chinese) is [docs/guide.zh.md](docs/guide.zh.md).

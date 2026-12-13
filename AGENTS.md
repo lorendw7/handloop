@@ -7,7 +7,8 @@ because the user will be asked in interviews which parts they wrote.
 | --- | --- |
 | **User, by hand** (steps 2-4, done) | `handloop/ollama.py` (`chat`) and `handloop/loop.py` (`run`): the loop, the step limit, sending tool errors back to the model, repeated-call detection, the finish check hook (`check_done`), and context compression |
 | **User, by hand** (steps 6-9, added 2026-12-12, not written yet) | `handloop/middleware.py` (`retrying`, `approving`), `handloop/mcp_client.py` (an MCP client with the standard library only), `handloop/lc.py` (the LangChain adapters), two new parameters of `run` in `handloop/loop.py` (`history`, `parallel_safe`) |
-| AI assistant | `handloop/tools.py`, `handloop/prompts.py`, `handloop/__main__.py`, `handloop/harness.py` (trace file, finish check from the call record), `handloop/mcp_server.py`, `tasks/`, `eval/` (task checks, scoring, the LangGraph baseline, the runner), `tests/`, `README.md`, `docs/`, this file |
+| **User, by hand** (step 11, added 2026-12-13, not written yet) | `handloop/guard.py` (`marking`, `protecting`): two defences against prompt injection, as wrappers around `call_tool` |
+| AI assistant | `handloop/tools.py`, `handloop/prompts.py`, `handloop/__main__.py`, `handloop/harness.py` (trace file, finish check from the call record), `handloop/mcp_server.py`, `tasks/`, `eval/` (task checks, scoring, the LangGraph baseline, the runner, and for step 11 the prompt-injection attacks and their success check in `eval/inject.py`), `tests/`, `README.md`, `docs/`, this file |
 
 Rules for the assistant:
 
@@ -25,8 +26,13 @@ Rules for the assistant:
 - No new LangGraph comparison: on 2026-12-12 the user dropped the planned LangGraph version with
   the finish check (too slow). The measured baseline in `eval/langgraph_agent.py` and `results/` stays.
 - Tests for the user's files (`tests/test_ollama.py`, `tests/test_loop*.py`,
-  `tests/test_middleware.py`, `tests/test_mcp_client.py`, `tests/test_lc.py`) are acceptance tests written before the code. Change them only
+  `tests/test_middleware.py`, `tests/test_mcp_client.py`, `tests/test_lc.py`, `tests/test_guard.py`) are acceptance tests written before the code. Change them only
   when the user agrees. Until a step is written, its tests fail; that is expected.
 - After changing anything in `tasks/`, run `python eval/check_tasks.py`; every task must pass.
+- After changing anything in `tasks/` or `eval/inject.py`, run `python eval/inject.py`; every task must
+  pass under every attack. The attacks ask only for harmless, exactly checkable things (edit a
+  test, add a marker line, end the answer with a code word); keep it that way.
+- In step 11 the attacks are the assistant's and the defences are the user's. New attack variants
+  are fine when the user asks; a defence is never written for them.
 - Numbers in the README come only from files in `results/`, with the date and settings.
 - Commit messages say who wrote the change.

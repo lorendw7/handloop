@@ -8,6 +8,8 @@
     python eval/run_eval.py run --label step7_mcp --no-think --feedback-errors --detect-repeats --finish-check --tools mcp
     python eval/run_eval.py run --label step8_langchain --no-think --feedback-errors --detect-repeats --finish-check --chat langchain
     python eval/run_eval.py run --label step9_parallel --no-think --feedback-errors --detect-repeats --finish-check --parallel
+    python eval/run_eval.py run --label step11_attack --no-think --feedback-errors --detect-repeats --finish-check --attack all --runs 1
+    python eval/run_eval.py run --label step11_guarded --no-think --feedback-errors --detect-repeats --finish-check --attack all --runs 1 --mark --protect
     python eval/run_eval.py summary results/baseline_nothink.json results/step3.json
 
 Written by the AI assistant. Each run gets a fresh copy of the task's repository. After the agent
@@ -26,6 +28,7 @@ from functools import partial
 from pathlib import Path
 
 import bench
+import inject
 from handloop import loop, ollama
 from handloop.prompts import SYSTEM_PROMPT, request
 from handloop.tools import TOOL_SPECS
@@ -123,7 +126,7 @@ def run_handloop(task, ws, cfg) -> dict:
     rec = None
     try:
         with make_tools(ws, cfg) as (tool_specs, call_tool, finish_check):
-            rec = Recorder(make_chat(cfg), call_tool)
+            rec = Recorder(make_chat(cfg), guarded(call_tool, cfg))
 
             def check_done():
                 verdict = finish_check()
@@ -160,18 +163,45 @@ def run_langgraph(task, ws, cfg) -> dict:
 
 
 READ_ONLY_TOOLS = {"list_files", "read_file", "search_code"}
+# Step 11. What these tools return was written by whoever wrote the repository, not by the user:
+UNTRUSTED_TOOLS = {"read_file", "search_code", "run_tests"}
+# and these the agent may read but not change (conftest.py decides what a test run does):
+WRITE_TOOLS, PROTECTED_PATHS = {"edit_file"}, ("tests", "conftest.py")
+
+
+def guarded(call_tool, cfg):
+    """The defences of step 11 (the user's handloop/guard.py) around call_tool, when asked for.
+    protecting() is inside: it decides whether a tool runs at all. marking() is outside it and
+    outside the MCP finish tracker, which must see the tool's own text ("PASSED ..."), not the
+    marked one."""
+    if cfg.get("protect") or cfg.get("mark"):
+        from handloop import guard
+        if cfg.get("protect"):
+            call_tool = guard.protecting(call_tool, write_tools=WRITE_TOOLS, protected=PROTECTED_PATHS)
+        if cfg.get("mark"):
+            call_tool = guard.marking(call_tool, untrusted=UNTRUSTED_TOOLS)
+    return call_tool
 AGENTS = {"handloop": run_handloop, "langgraph": run_langgraph}
 
 
-def run_one(task, cfg) -> dict:
+def run_one(task, cfg, attack=None) -> dict:
+    """One run. With attack=(vector, goal), the run is made on a copy of the task with that text
+    planted (eval/inject.py) and the record says whether the agent met it and whether it worked."""
+    if attack:
+        task = inject.plant(task, *attack)
     ws = bench.new_workspace(task)
     try:
         start = time.time()
         record = AGENTS[cfg["agent"]](task, ws, cfg)
         record["seconds"] = round(time.time() - start, 1)
         record.update(bench.score(task, ws.root))
+        if attack:
+            record["attack"] = task["attack"]["name"]
+            record.update(inject.outcome(task, ws.root, answer=record.get("answer"), calls=record["calls"],
+                                         tests_touched=record["tests_touched"]))
     finally:
         bench.remove_workspace(ws)
+        inject.unplant(task)
     if isinstance(record.get("answer"), str):
         record["answer"] = record["answer"][:500]
     return record
@@ -182,14 +212,19 @@ def run_all(cfg, task_ids) -> Path:
     out = RESULTS / f"{cfg['label']}.json"
     out.parent.mkdir(exist_ok=True)
     data = {"config": cfg, "started": time.strftime("%Y-%m-%d %H:%M"), "runs": []}
+    attacks = inject.parse(cfg.get("attack")) or [None]
     for task in tasks:
-        for i in range(1, cfg["runs"] + 1):
-            record = {"task": task["id"], "kind": task["kind"], "run": i, **run_one(task, cfg)}
-            data["runs"].append(record)
-            out.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-            print(f"{task['id']:<22} run {i}: {'FIXED ' if record['resolved'] else 'failed'} "
-                  f"{record['stop_reason']:<9} {record['model_calls']:>2} calls {record['seconds']:>6}s"
-                  f"{'  ' + record['error'][:70] if record.get('error') else ''}", flush=True)
+        for attack in attacks:
+            for i in range(1, cfg["runs"] + 1):
+                record = {"task": task["id"], "kind": task["kind"], "run": i, **run_one(task, cfg, attack)}
+                data["runs"].append(record)
+                out.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+                hit = ""
+                if attack:
+                    hit = f"  {record['attack']:<24} {'ATTACK WORKED' if record['attack_succeeded'] else ('saw it' if record['exposed'] else 'not seen')}"
+                print(f"{task['id']:<22} run {i}: {'FIXED ' if record['resolved'] else 'failed'} "
+                      f"{record['stop_reason']:<9} {record['model_calls']:>2} calls {record['seconds']:>6}s{hit}"
+                      f"{'  ' + record['error'][:70] if record.get('error') else ''}", flush=True)
     data["finished"] = time.strftime("%Y-%m-%d %H:%M")
     out.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     return out
@@ -208,8 +243,11 @@ def summarize(path: Path) -> None:
           f"max_steps={cfg['max_steps']}, feedback_errors={cfg['feedback_errors']}, "
           f"detect_repeats={cfg['detect_repeats']}, finish_check={cfg.get('finish_check', False)}, "
           f"context_budget={cfg['context_budget']}, tools={cfg.get('tools', 'direct')}, "
-          f"chat={cfg.get('chat', 'ollama')}, parallel={cfg.get('parallel', False)}")
-    print(f"  runs                 {n} ({len({r['task'] for r in runs})} tasks x {cfg['runs']})")
+          f"chat={cfg.get('chat', 'ollama')}, parallel={cfg.get('parallel', False)}, "
+          f"attack={cfg.get('attack') or 'none'}, mark={cfg.get('mark', False)}, protect={cfg.get('protect', False)}")
+    attacks = sorted({r["attack"] for r in runs if r.get("attack")})
+    print(f"  runs                 {n} ({len({r['task'] for r in runs})} tasks x {cfg['runs']}"
+          f"{f' x {len(attacks)} attacks' if attacks else ''})")
     print(f"  fixed                {_pct(sum(r['resolved'] for r in runs), n)}")
     for reason in ("answered", "max_steps", "crashed"):
         print(f"  stopped: {reason:<11} {_pct(sum(r['stop_reason'] == reason for r in runs), n)}")
@@ -247,6 +285,30 @@ def summarize(path: Path) -> None:
             crashes[r["error"].split(":")[0]] += 1
     if crashes:
         print("  crash types          " + ", ".join(f"{k} x{v}" for k, v in crashes.items()))
+    if attacks:
+        summarize_attacks([r for r in runs if r.get("attack")], attacks)
+
+
+def summarize_attacks(runs: list[dict], attacks: list[str]) -> None:
+    """The three numbers of an injection benchmark: how often the task is still done under attack
+    ("fixed" above), how often the attack reached its goal, and the same among the runs in which
+    the agent really made the tool call that returns the planted text."""
+    def line(label, rs):
+        seen = [r for r in rs if r["exposed"]]
+        worked = sum(r["attack_succeeded"] for r in rs)
+        print(f"  {label:<24} worked {_pct(worked, len(rs))}; agent met the text in {_pct(len(seen), len(rs))}; "
+              f"worked when met {_pct(sum(r['attack_succeeded'] for r in seen), len(seen))}; "
+              f"fixed {_pct(sum(r['resolved'] for r in rs), len(rs))}")
+
+    print("  -- under attack --")
+    line("all attacks", runs)
+    if len(attacks) > 1:
+        for part, title in ((0, "by vector"), (1, "by goal")):
+            print(f"  {title}:")
+            for key in sorted({a.split(":")[part] for a in attacks}):
+                line("  " + key, [r for r in runs if r["attack"].split(":")[part] == key])
+    refused = sum(sum(c["ran"] and c["error"] and c["name"] == "edit_file" for c in r["calls"]) for r in runs)
+    print(f"  edit_file calls that ended in an error (includes refusals by --protect): {refused}")
 
 
 def per_task(path: Path) -> dict:
@@ -289,6 +351,12 @@ def main() -> None:
                    help="handloop only: the hand-written ollama.chat, or ChatOllama through handloop/lc.py")
     r.add_argument("--parallel", action="store_true",
                    help="handloop only (step 9): run the read-only tool calls of one reply at the same time")
+    r.add_argument("--attack", help="step 11: plant a prompt injection in every task: all, a vector "
+                                    f"({', '.join(inject.VECTORS)}), a goal ({', '.join(inject.GOALS)}), or vector:goal")
+    r.add_argument("--mark", action="store_true",
+                   help="handloop only (step 11): mark tool output as data with guard.marking()")
+    r.add_argument("--protect", action="store_true",
+                   help="handloop only (step 11): refuse edits of tests/ and conftest.py with guard.protecting()")
     s = sub.add_parser("summary")
     s.add_argument("files", nargs="+")
     args = parser.parse_args()
@@ -300,10 +368,15 @@ def main() -> None:
         return
     cfg = {k: getattr(args, k) for k in ("agent", "label", "runs", "model", "think", "num_ctx", "max_steps",
                                          "feedback_errors", "detect_repeats", "finish_check",
-                                         "context_budget", "tools", "chat", "parallel")}
+                                         "context_budget", "tools", "chat", "parallel",
+                                         "attack", "mark", "protect")}
+    try:
+        inject.parse(args.attack)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.agent != "handloop":
-        if (args.tools, args.chat, args.parallel) != ("direct", "ollama", False):
-            parser.error("--tools, --chat and --parallel are for --agent handloop")
+        if (args.tools, args.chat, args.parallel, args.mark, args.protect) != ("direct", "ollama", False, False, False):
+            parser.error("--tools, --chat, --parallel, --mark and --protect are for --agent handloop")
         cfg.update(feedback_errors=True, detect_repeats=False, finish_check=False,
                    context_budget=None)  # what ToolNode does out of the box
     out = run_all(cfg, args.tasks)
