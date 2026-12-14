@@ -8,6 +8,7 @@ call_tool() and returns a new one, and loop.py stays as it is.
 """
 import time
 from typing import Callable
+from urllib.error import URLError
 
 from handloop.tools import ToolError  # noqa: F401 - approving() raises it
 
@@ -28,8 +29,23 @@ def retrying(chat: Callable[..., dict], *, attempts: int = 3, first_wait: float 
 
     `sleep` is a parameter so that the tests can pass a fake and not really wait.
     """
-    raise NotImplementedError("step 6: write retrying()")
+    def retry_helper(messages, tools, **kwargs) -> dict:
+        sleep_time = first_wait
+        for attempt in range(attempts):
+            try:
+                return chat(messages, tools, **kwargs)
+            except (RuntimeError, OSError) as e:
+                if (isinstance(e, TimeoutError)
+                        or (isinstance(e, URLError) and isinstance(e.reason, TimeoutError))):
+                    raise e
+                if attempt == attempts - 1:
+                    raise e
+                else:
+                    sleep(sleep_time)
+                    sleep_time *= 2
 
+
+    return retry_helper
 
 def approving(call_tool: Callable[[str, dict], str], *, needs_approval: set[str],
               ask: Callable[[str, dict], bool]) -> Callable[[str, dict], str]:
@@ -44,4 +60,14 @@ def approving(call_tool: Callable[[str, dict], str], *, needs_approval: set[str]
     with feedback_errors on, the model reads the refusal and can do something else; with it off,
     the run stops.
     """
-    raise NotImplementedError("step 6: write approving()")
+    def approve(name: str, arguments: dict) -> str:
+        if name not in needs_approval:
+            return call_tool(name, arguments)
+        else:
+            ans = ask(name, arguments)
+            if ans:
+                return call_tool(name, arguments)
+            else:
+                raise ToolError(f"Not allowed: the user did not allow {name}, do not try the same call again")
+
+    return approve
