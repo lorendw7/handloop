@@ -16,7 +16,8 @@ to name the id of the call it answers. That difference is what this file has to 
 """
 from typing import Callable
 
-from langchain_core.messages import AIMessage, BaseMessage  # noqa: F401
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage  # noqa: F401
+from langchain_core.utils.function_calling import convert_to_openai_tool
 
 from handloop.tools import ToolError  # noqa: F401 - tools_from_langchain() raises it
 
@@ -36,7 +37,39 @@ def to_langchain(messages: list[dict]) -> list[BaseMessage]:
                         n-th tool call. A tool message with no call left to answer: ValueError.
     any other role   -> ValueError
     """
-    raise NotImplementedError("step 8: write to_langchain()")
+    out = []
+    n = 0
+    pending = []
+    for m in messages:
+        role = m["role"]
+        if role == "system":
+            out.append(SystemMessage(content=m["content"]))
+        elif role == "user":
+            out.append(HumanMessage(content=m["content"]))
+        elif role == "assistant":
+            tc_list = []
+            pending = []
+            for tc in m.get("tool_calls", []):
+                name = tc["function"]["name"]
+                args = tc["function"].get("arguments", {})
+                id = tc.get("id")
+                if id is None:
+                    id = str(n)
+                    n += 1
+                tc_list.append({"name": name, "args": args, "id": id})
+                pending.append(id)
+            out.append(AIMessage(content=m.get("content", ""), tool_calls=tc_list))
+        elif role == "tool":
+            if not pending:
+                raise ValueError("tool message with no call to answer")
+            else:
+                call_id = pending.pop(0)
+                out.append(ToolMessage(content=m.get("content", ""),
+                                       tool_call_id=call_id, name=m.get("tool_name", "")))
+        else:
+            raise ValueError("Unknown role")
+
+    return out
 
 
 def from_langchain(reply: AIMessage) -> dict:
@@ -54,7 +87,27 @@ def from_langchain(reply: AIMessage) -> dict:
     - Tokens come from reply.usage_metadata ("input_tokens", "output_tokens"); it can be None.
       Use 0 then: the loop compares prompt_eval_count with a number.
     """
-    raise NotImplementedError("step 8: write from_langchain()")
+    input_tokens = 0
+    output_tokens = 0
+    if reply.usage_metadata:
+        input_tokens = reply.usage_metadata.get("input_tokens", 0)
+        output_tokens = reply.usage_metadata.get("output_tokens", 0)
+
+    if isinstance(reply.content, str):
+        text = reply.content
+    else:
+        texts = []
+        for m in reply.content:
+            if m["type"] == "text":
+                texts.append(m["text"])
+        text = "".join(texts)
+
+    return  {"message": {"role": "assistant", "content": text,
+                     "tool_calls":
+                         [{"id": tc["id"], "function": {"name": tc["name"], "arguments": tc["args"]}} for tc in reply.tool_calls]},
+         "prompt_eval_count": input_tokens,
+             "eval_count": output_tokens}
+
 
 
 def chat_from_langchain(model) -> Callable[[list[dict], list[dict]], dict]:
@@ -64,7 +117,16 @@ def chat_from_langchain(model) -> Callable[[list[dict], list[dict]], dict]:
     tools is empty, use the model as it is), converts the history with to_langchain(), calls
     .invoke(), and converts the reply with from_langchain().
     """
-    raise NotImplementedError("step 8: write chat_from_langchain()")
+    def chat(messages: list[dict], tools: list[dict]) -> dict:
+        if tools:
+            m = model.bind_tools(tools)
+        else:
+            m = model
+        msgs = to_langchain(messages)
+        ai_msg = m.invoke(msgs)
+        return from_langchain(ai_msg)
+
+    return chat
 
 
 def tools_from_langchain(tools: list) -> tuple[list[dict], Callable[[str, dict], str]]:
@@ -76,4 +138,16 @@ def tools_from_langchain(tools: list) -> tuple[list[dict], Callable[[str, dict],
       raises becomes ToolError(f"{name} failed: {the exception}"), so the loop treats LangChain
       tools exactly like its own.
     """
-    raise NotImplementedError("step 8: write tools_from_langchain()")
+    tool_specs = [convert_to_openai_tool(tc) for tc in tools]
+    by_name = {t.name : t for t in tools}
+    def call_tool(name: str, arguments: dict) -> str:
+        if name not in by_name:
+            raise ToolError(f"Tool {name} not found {', '.join(by_name)}")
+        tool = by_name[name]
+        try:
+           res =  tool.invoke(arguments)
+           return str(res)
+        except Exception as e:
+            raise ToolError(f"Tool {name} failed: {e}")
+
+    return tool_specs, call_tool
