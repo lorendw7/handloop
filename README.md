@@ -160,8 +160,10 @@ check works from the call record (`handloop/harness.py`) instead of the workspac
   `run_tests` starting pytest; one JSON line each way over a pipe is lost in it.
 - **The cost is starting the server: about 2 s per run** (the "rest" column), one Python process
   that imports the `mcp` SDK for each task.
-- **Model time is not comparable between the two rows.** Both runs sent about the same tokens, but
-  other work was using the machine during the first run.
+- **Model time is not comparable between the two rows.** Both runs sent about the same tokens to
+  the same model, and MCP does not touch the model side, yet model time differs by 2.4 s per run.
+  The cause is not known and was not checked: possibly other load on the machine, or the model
+  being loaded into GPU memory at the start of the first run.
 - **Not caused by MCP, not explained yet:** `n07_strip_html` was 3/3 in `step3_all` (2026-12-12) and
   0/3 in both runs here (all three hit the step limit), and tool calls with an error went from 10 to
   31 in both. Something changed between the two dates (possibly the `qwen3:8b` model in Ollama,
