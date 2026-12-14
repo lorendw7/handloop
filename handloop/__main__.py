@@ -8,12 +8,13 @@
     python -m handloop s01 --interactive                # keep talking after the answer  (step 9)
     python -m handloop s01 --attack readme:edit_tests   # plant a prompt injection       (step 11)
     python -m handloop s01 --attack readme:edit_tests --mark --protect      # ... and defend
+    python -m handloop m01 --skills lazy                # skills, loaded on demand       (step 13)
     python -m handloop --repo path/to/repo --issue "median() is wrong for even lengths"
 
 Prints every model reply and tool result as they happen. A task is scored with its hidden tests;
 for --repo the agent works on a copy of the folder and the diff is printed, so nothing is changed.
-Written by the AI assistant. It only wires things together: the loop, the wrappers, the MCP client
-and the LangChain adapter are the user's, and an option fails with NotImplementedError until the
+Written by the AI assistant. It only wires things together: the loop, the wrappers, the MCP client,
+the LangChain adapter and the skill functions are the user's, and an option fails with NotImplementedError until the
 user has written the step it belongs to.
 """
 import argparse
@@ -109,6 +110,9 @@ def main() -> None:
     parser.add_argument("--mark", action="store_true", help="step 11: mark tool output as data (guard.marking)")
     parser.add_argument("--protect", action="store_true",
                         help="step 11: refuse edits of tests/ and conftest.py (guard.protecting)")
+    parser.add_argument("--skills", choices=harness.SKILL_MODES, default="off",
+                        help="step 13: the skills in skills/, whole in the system prompt (inline) or "
+                             "listed there and loaded with the load_skill tool (lazy)")
     args = parser.parse_args()
     if bool(args.task) == bool(args.repo) or (args.repo and not args.issue):
         parser.error("give a task id, or --repo with --issue")
@@ -149,6 +153,11 @@ def main() -> None:
                 print(f"MCP server started; tools: {', '.join(s['function']['name'] for s in tool_specs)}\n")
             else:
                 tool_specs, call_tool, check_done = TOOL_SPECS, ws.call_tool, ws.finish_check
+            # Step 13: load_skill is answered before anything else can see it as a call to the tools.
+            system_prompt, tool_specs, call_tool = harness.use_skills(args.skills, SYSTEM_PROMPT, tool_specs, call_tool)
+            if args.skills != "off":
+                print(f"Skills ({args.skills}): the system prompt is {len(system_prompt)} characters, "
+                      f"{len(SYSTEM_PROMPT)} without them\n")
             # Innermost first: approval decides whether a tool runs at all, and retrying sits right
             # around the model request; printing and tracing then see what really happened.
             if args.protect or args.mark:
@@ -167,7 +176,7 @@ def main() -> None:
                 tracer = harness.Tracer(args.trace, chat, call_tool)
                 chat, call_tool = tracer.chat, tracer.call_tool
 
-            options = dict(system_prompt=SYSTEM_PROMPT, tool_specs=tool_specs, call_tool=call_tool, chat=chat,
+            options = dict(system_prompt=system_prompt, tool_specs=tool_specs, call_tool=call_tool, chat=chat,
                            feedback_errors=True, detect_repeats=True, check_done=check_done, context_budget=8000)
             calls = []    # every tool call the loop made, for the attack check
 

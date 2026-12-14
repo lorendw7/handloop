@@ -1,11 +1,13 @@
-"""Helpers around the loop that the AI assistant wrote: a trace file and a finish check for tools
-the harness cannot look inside. (The wrappers the user writes by hand are in middleware.py.)
+"""Helpers around the loop that the AI assistant wrote: a trace file, a finish check for tools
+the harness cannot look inside, and the wiring of the skills of step 13. (The wrappers the user
+writes by hand are in middleware.py, and the skills themselves are read by the user's skills.py.)
 
 Both work the same way: loop.run() takes chat() and call_tool() as arguments, so anything that only
 needs to see one model call or one tool call can wrap those two functions and leave the loop alone.
 """
 import json
 import time
+from pathlib import Path
 from typing import Callable
 
 from handloop.tools import finish_verdict
@@ -84,3 +86,33 @@ class FinishTracker:
 
     def finish_check(self) -> str | None:
         return finish_verdict(self.edits, self.tested_since_edit, self.last_tests_passed)
+
+
+# ---- step 13: skills -------------------------------------------------------------------------
+SKILLS_DIR = Path(__file__).resolve().parent.parent / "skills"
+SKILL_MODES = ("off", "inline", "lazy")
+INLINE_HEADER = "Instructions for particular kinds of work. Follow the ones that fit what you are doing."
+
+
+def use_skills(mode: str, system_prompt: str, tool_specs: list[dict], call_tool, *, folder=SKILLS_DIR):
+    """Returns (system_prompt, tool_specs, call_tool) for one of the three settings step 13 compares.
+
+    off      nothing changes; the folder is not read.
+    inline   every skill's whole text is added to the system prompt. No new tool. The model always
+             has all the instructions and pays for them on every call.
+    lazy     progressive disclosure, with the user's handloop/skills.py: only names and
+             descriptions are added to the system prompt, and the tool load_skill returns a body.
+
+    Reading the folder is the user's load_skills() in both settings, so this fails with
+    NotImplementedError until step 13 is written."""
+    if mode == "off":
+        return system_prompt, tool_specs, call_tool
+    from handloop import skills
+    found = skills.load_skills(folder)
+    if mode == "inline":
+        parts = [INLINE_HEADER] + [f"## {s['name']}\n{s['description']}\n\n{s['body']}" for s in found]
+        return system_prompt + "\n\n" + "\n\n".join(parts), tool_specs, call_tool
+    if mode == "lazy":
+        return (system_prompt + "\n\n" + skills.skills_prompt(found),
+                [*tool_specs, skills.load_skill_spec(found)], skills.with_skills(call_tool, found))
+    raise ValueError(f"skills mode must be one of {SKILL_MODES}, not {mode!r}")

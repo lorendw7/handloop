@@ -10,6 +10,7 @@
     python eval/run_eval.py run --label step9_parallel --no-think --feedback-errors --detect-repeats --finish-check --parallel
     python eval/run_eval.py run --label step11_attack --no-think --feedback-errors --detect-repeats --finish-check --attack all --runs 1
     python eval/run_eval.py run --label step11_guarded --no-think --feedback-errors --detect-repeats --finish-check --attack all --runs 1 --mark --protect
+    python eval/run_eval.py run --label step13_lazy --no-think --feedback-errors --detect-repeats --finish-check --skills lazy
     python eval/run_eval.py summary results/baseline_nothink.json results/step3.json
 
 Written by the AI assistant. Each run gets a fresh copy of the task's repository. After the agent
@@ -29,7 +30,7 @@ from pathlib import Path
 
 import bench
 import inject
-from handloop import loop, ollama
+from handloop import harness, loop, ollama
 from handloop.prompts import SYSTEM_PROMPT, request
 from handloop.tools import TOOL_SPECS
 
@@ -126,6 +127,10 @@ def run_handloop(task, ws, cfg) -> dict:
     rec = None
     try:
         with make_tools(ws, cfg) as (tool_specs, call_tool, finish_check):
+            # Step 13. load_skill is answered here, inside the guards and the recorder: it is a
+            # tool call like the others in the record, and the workspace or MCP server never sees it.
+            system_prompt, tool_specs, call_tool = harness.use_skills(
+                cfg.get("skills", "off"), SYSTEM_PROMPT, tool_specs, call_tool)
             rec = Recorder(make_chat(cfg), guarded(call_tool, cfg))
 
             def check_done():
@@ -136,7 +141,7 @@ def run_handloop(task, ws, cfg) -> dict:
             # parallel_safe is step 9; it is passed only when asked for, so the runner still works
             # with a loop that does not have the parameter yet.
             extra = {"parallel_safe": READ_ONLY_TOOLS} if cfg.get("parallel") else {}
-            result = loop.run(request(task["issue"]), system_prompt=SYSTEM_PROMPT, tool_specs=tool_specs,
+            result = loop.run(request(task["issue"]), system_prompt=system_prompt, tool_specs=tool_specs,
                               call_tool=rec.call_tool, chat=rec.chat, max_steps=cfg["max_steps"],
                               feedback_errors=cfg["feedback_errors"], detect_repeats=cfg["detect_repeats"],
                               check_done=check_done if cfg["finish_check"] else None,
@@ -244,7 +249,8 @@ def summarize(path: Path) -> None:
           f"detect_repeats={cfg['detect_repeats']}, finish_check={cfg.get('finish_check', False)}, "
           f"context_budget={cfg['context_budget']}, tools={cfg.get('tools', 'direct')}, "
           f"chat={cfg.get('chat', 'ollama')}, parallel={cfg.get('parallel', False)}, "
-          f"attack={cfg.get('attack') or 'none'}, mark={cfg.get('mark', False)}, protect={cfg.get('protect', False)}")
+          f"attack={cfg.get('attack') or 'none'}, mark={cfg.get('mark', False)}, protect={cfg.get('protect', False)}, "
+          f"skills={cfg.get('skills', 'off')}")
     attacks = sorted({r["attack"] for r in runs if r.get("attack")})
     print(f"  runs                 {n} ({len({r['task'] for r in runs})} tasks x {cfg['runs']}"
           f"{f' x {len(attacks)} attacks' if attacks else ''})")
@@ -274,6 +280,8 @@ def summarize(path: Path) -> None:
     print(f"  tokens per run       {statistics.mean(r['tokens_in'] for r in runs):.0f} in, "
           f"{statistics.mean(r['tokens_out'] for r in runs):.0f} out; "
           f"largest prompt median {statistics.median(r['peak_prompt'] for r in runs):.0f}, max {max(r['peak_prompt'] for r in runs)}")
+    if cfg.get("skills") == "lazy":
+        summarize_skills(runs)
     by_kind = defaultdict(list)
     for r in runs:
         by_kind[r["kind"]].append(r["resolved"])
@@ -287,6 +295,36 @@ def summarize(path: Path) -> None:
         print("  crash types          " + ", ".join(f"{k} x{v}" for k, v in crashes.items()))
     if attacks:
         summarize_attacks([r for r in runs if r.get("attack")], attacks)
+
+
+def loaded_skills(run: dict) -> list[str]:
+    """The skills one run loaded, in order: the load_skill calls that ran without an error."""
+    return [str(c["args"].get("name")) for c in run["calls"]
+            if c["name"] == "load_skill" and c["ran"] and not c["error"] and isinstance(c["args"], dict)]
+
+
+def summarize_skills(runs: list[dict]) -> None:
+    """Step 13, --skills lazy: did the model ask for skills at all, for which, and did the runs
+    that loaded one end differently? (Loading is the model's choice, so the last line compares
+    two groups of runs that differ in more than the skill: it is not the effect of the skill.)"""
+    loaded = [loaded_skills(r) for r in runs]
+    with_one = [r for r, names in zip(runs, loaded) if names]
+    without = [r for r, names in zip(runs, loaded) if not names]
+    failed = sum(sum(c["name"] == "load_skill" and c["ran"] and c["error"] for c in r["calls"]) for r in runs)
+    print(f"  skills loaded        in {_pct(len(with_one), len(runs))} of the runs; "
+          f"mean {statistics.mean(len(n) for n in loaded):.1f} per run; "
+          f"the same one twice in {sum(len(n) != len(set(n)) for n in loaded)} runs; "
+          f"load_skill calls with an error {failed}")
+    counts, by_kind = defaultdict(int), defaultdict(lambda: defaultdict(int))
+    for r, names in zip(runs, loaded):
+        for name in set(names):
+            counts[name] += 1
+            by_kind[name][r["kind"]] += 1
+    for name in sorted(counts, key=lambda n: (-counts[n], n)):
+        kinds = ", ".join(f"{k} {by_kind[name][k]}" for k in bench.KINDS if by_kind[name][k])
+        print(f"    {name:<28} {counts[name]:>3} runs ({kinds})")
+    print(f"  fixed, runs that loaded a skill {_pct(sum(r['resolved'] for r in with_one), len(with_one))}; "
+          f"runs that loaded none {_pct(sum(r['resolved'] for r in without), len(without))}")
 
 
 def summarize_attacks(runs: list[dict], attacks: list[str]) -> None:
@@ -357,6 +395,9 @@ def main() -> None:
                    help="handloop only (step 11): mark tool output as data with guard.marking()")
     r.add_argument("--protect", action="store_true",
                    help="handloop only (step 11): refuse edits of tests/ and conftest.py with guard.protecting()")
+    r.add_argument("--skills", choices=harness.SKILL_MODES, default="off",
+                   help="handloop only (step 13): the skills in skills/, whole in the system prompt (inline) "
+                        "or listed there and loaded with the load_skill tool (lazy, handloop/skills.py)")
     s = sub.add_parser("summary")
     s.add_argument("files", nargs="+")
     args = parser.parse_args()
@@ -369,14 +410,15 @@ def main() -> None:
     cfg = {k: getattr(args, k) for k in ("agent", "label", "runs", "model", "think", "num_ctx", "max_steps",
                                          "feedback_errors", "detect_repeats", "finish_check",
                                          "context_budget", "tools", "chat", "parallel",
-                                         "attack", "mark", "protect")}
+                                         "attack", "mark", "protect", "skills")}
     try:
         inject.parse(args.attack)
     except ValueError as exc:
         parser.error(str(exc))
     if args.agent != "handloop":
-        if (args.tools, args.chat, args.parallel, args.mark, args.protect) != ("direct", "ollama", False, False, False):
-            parser.error("--tools, --chat, --parallel, --mark and --protect are for --agent handloop")
+        if (args.tools, args.chat, args.parallel, args.mark, args.protect, args.skills) != (
+                "direct", "ollama", False, False, False, "off"):
+            parser.error("--tools, --chat, --parallel, --mark, --protect and --skills are for --agent handloop")
         cfg.update(feedback_errors=True, detect_repeats=False, finish_check=False,
                    context_budget=None)  # what ToolNode does out of the box
     out = run_all(cfg, args.tasks)

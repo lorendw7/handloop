@@ -185,6 +185,12 @@ was planned and dropped the same day (too slow to run); the comparison stays as 
 | 9 | Two loop features: carry on from an earlier history; run read-only tool calls of one reply in parallel | `handloop/loop.py` | `tests/test_loop_step9.py` | `--parallel` |
 | 10 | No code: the four comparison runs, this README, the resume | | | `summary` |
 | 11 | Two defences against prompt injection: mark tool output as data; refuse edits of protected paths however the path is spelled | `handloop/guard.py` | `tests/test_guard.py` | `--attack all`, with `--mark`, `--protect` |
+| 13 | Skills: parse `SKILL.md`, put only names and descriptions in the system prompt, load a body with the `load_skill` tool | `handloop/skills.py` | `tests/test_skills.py` | `--skills inline`, `--skills lazy` |
+
+For step 13 (planned on 2026-12-14) the assistant wrote eight example skills in `skills/` (four
+for the four kinds of task, four that no task needs) and the three settings that are compared:
+no skills, every skill's text in the system prompt, and names and descriptions only with the
+bodies loaded on demand. Nothing has been measured yet.
 
 Already there, written by the assistant: the workspace tools as an MCP server on the official SDK
 (`handloop/mcp_server.py`, `python -m handloop.mcp_server <repo>`), a trace file and a finish check
