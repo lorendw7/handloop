@@ -17,7 +17,8 @@ no model has been run against them yet. See [Next steps](#next-steps).
 
 ## Who wrote what
 
-The user writes the loop and the model call by hand, and will write the files of steps 6-9 and 11.
+The user writes the loop and the model call by hand, has written the files of steps 6 and 7 (the
+wrappers and the MCP client), and will write those of steps 8, 9 and 11.
 An AI coding assistant wrote the tools, the MCP server, the tasks, the scorer, the prompt-injection
 attacks, the LangGraph baseline, the tests and the docs. Details: [AGENTS.md](AGENTS.md).
 
@@ -63,7 +64,8 @@ the prices, and so failed a correct fix that stored them as percentages. It now 
 
 Every number below comes from a file in `results/` (named in each table). Settings for all runs:
 30 tasks x 3 runs, `qwen3:8b`, temperature 0, 16k context, step limit 20, RTX 5070 Ti laptop GPU.
-The LangGraph baseline with thinking off ran on 2026-12-11; everything else on 2026-12-12. Other
+The LangGraph baseline with thinking off ran on 2026-12-11; the step 7 runs on 2026-12-14;
+everything else on 2026-12-12. Other
 jobs were using the same machine on 2026-12-12, so the seconds are rough; the fixed counts are not
 affected.
 
@@ -137,6 +139,35 @@ the runs, the most common cause is that the model fixes only the example given i
 The loop cannot fix this kind of failure; a stronger model or thinking can. With thinking on, the
 `multi_file` tasks went from 9/24 to 15/24.
 
+### Tools called directly or through MCP (step 7)
+
+Both runs on 2026-12-14, one after the other, with the settings of `step3_all` (thinking off, all
+of step 3). The only difference is `--tools mcp`: every tool call goes through the hand-written
+client (`handloop/mcp_client.py`) to a server process (`handloop/mcp_server.py`), and the finish
+check works from the call record (`handloop/harness.py`) instead of the workspace's counters.
+
+| Run (file in `results/`) | Fixed | Said "done", not fixed | Tool calls / run | ms / tool call | Seconds / run: model, tools, rest | Seconds / run (mean, median) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Tools called directly (`step7_direct`) | 49/90 (54%) | 38 | 5.7 | 272 | 8.23, 1.54, 0.03 | 9.8, 6.5 |
+| Tools through MCP (`step7_mcp`) | 52/90 (58%) | 35 | 5.7 | 265 | 5.84, 1.52, 2.14 | 9.5, 8.6 |
+
+"Rest" is the mean seconds per run minus model and tool time.
+
+- **The fixed count did not change.** The model sees the same tool descriptions word for word.
+  28 of the 30 tasks gave the same result in both runs; `m04` (1/3 → 3/3) and `s08` (0/3 → 1/3)
+  differ, which is within run-to-run noise.
+- **The protocol costs nothing measurable per call** (272 ms against 265 ms). Tool time is mostly
+  `run_tests` starting pytest; one JSON line each way over a pipe is lost in it.
+- **The cost is starting the server: about 2 s per run** (the "rest" column), one Python process
+  that imports the `mcp` SDK for each task.
+- **Model time is not comparable between the two rows.** Both runs sent about the same tokens, but
+  other work was using the machine during the first run.
+- **Not caused by MCP, not explained yet:** `n07_strip_html` was 3/3 in `step3_all` (2026-12-12) and
+  0/3 in both runs here (all three hit the step limit), and tool calls with an error went from 10 to
+  31 in both. Something changed between the two dates (possibly the `qwen3:8b` model in Ollama,
+  which was updated on 2026-12-14); this is not checked. So compare these two rows with each other,
+  not with the 2026-12-12 runs.
+
 ### Notes
 
 - On Windows, `http://localhost:11434` waits about 2 s for IPv6 before falling back to IPv4, on every
@@ -174,7 +205,8 @@ python eval/run_eval.py summary results/baseline_nothink.json results/step2_noth
 
 Planned on 2026-12-12. In each step the user writes the core by hand; the specification is in the
 file's docstrings, the acceptance tests are in `tests/`, and the evaluation switch is already in
-`eval/run_eval.py`. Nothing below has been measured yet. A LangGraph version with the finish check
+`eval/run_eval.py`. Steps 6 and 7 are written; step 7 is measured in the results above. Nothing
+else below has been measured yet. A LangGraph version with the finish check
 was planned and dropped the same day (too slow to run); the comparison stays as measured above.
 
 | Step | The user writes | File | Tests | Measured with |
