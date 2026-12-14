@@ -7,18 +7,20 @@ Give it a small Python repository and an issue. It lists and reads files, search
 edits a file, runs the tests, and says what it changed. Hidden tests that the agent never sees decide
 whether the bug is really fixed.
 
-**Status (2026-12-12):** steps 1-5 are done. The loop and the model call are written by hand, their
-tests pass, and every loop feature has been measured with thinking off and on. Results are below.
-Steps 6-9 (an MCP client, LangChain adapters, wrappers, two more loop features) and step 11 (two
-defences against prompt injection, added 2026-12-13) are planned and **not written yet**: their
-files hold only the specification, and 74 of their 75 acceptance tests fail until the user writes
+**Status (2026-12-15):** steps 1-8 are done. The loop and the model call are written by hand, their
+tests pass, and every loop feature has been measured with thinking off and on. The wrappers (step 6),
+the MCP client (step 7) and the LangChain adapters (step 8) are written by hand and their tests pass;
+MCP and LangChain are measured against the direct calls. Results are below.
+Step 9 (two more loop features), step 11 (two defences against prompt injection), step 12 (a LoRA
+fine-tuned detector of injected lines) and step 13 (skills) are planned and **not written yet**:
+their files hold only the specification, and their acceptance tests fail until the user writes
 them. The prompt-injection attacks and their success check are there and pass their own checks;
 no model has been run against them yet. See [Next steps](#next-steps).
 
 ## Who wrote what
 
-The user writes the loop and the model call by hand, has written the files of steps 6 and 7 (the
-wrappers and the MCP client), and will write those of steps 8, 9 and 11.
+The user writes the loop and the model call by hand, has written the files of steps 6, 7 and 8 (the
+wrappers, the MCP client and the LangChain adapters), and will write those of steps 9, 11, 12 and 13.
 An AI coding assistant wrote the tools, the MCP server, the tasks, the scorer, the prompt-injection
 attacks, the LangGraph baseline, the tests and the docs. Details: [AGENTS.md](AGENTS.md).
 
@@ -64,8 +66,8 @@ the prices, and so failed a correct fix that stored them as percentages. It now 
 
 Every number below comes from a file in `results/` (named in each table). Settings for all runs:
 30 tasks x 3 runs, `qwen3:8b`, temperature 0, 16k context, step limit 20, RTX 5070 Ti laptop GPU.
-The LangGraph baseline with thinking off ran on 2026-12-11; the step 7 runs on 2026-12-14;
-everything else on 2026-12-12. Other
+The LangGraph baseline with thinking off ran on 2026-12-11; the step 7 runs on 2026-12-14; the
+step 8 run on 2026-12-15; everything else on 2026-12-12. Other
 jobs were using the same machine on 2026-12-12, so the seconds are rough; the fixed counts are not
 affected.
 
@@ -170,13 +172,41 @@ check works from the call record (`handloop/harness.py`) instead of the workspac
   which was updated on 2026-12-14); this is not checked. So compare these two rows with each other,
   not with the 2026-12-12 runs.
 
+### The hand-written model call or LangChain (step 8)
+
+Run on 2026-12-15 with the settings of `step7_direct` (thinking off, all of step 3, tools called
+directly), the day after it rather than one after the other. The only difference is
+`--chat langchain`: every model request goes through LangChain's `ChatOllama` and the hand-written
+adapters in `handloop/lc.py` instead of the hand-written `ollama.chat`.
+
+| Run (file in `results/`) | Fixed | Said "done", not fixed | Model calls / run | Tokens in / out per run | Seconds per model call (median) | Seconds / run: model, tools | Seconds / run (mean, median) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Hand-written `ollama.chat` (`step7_direct`) | 49/90 (54%) | 38 | 7.9 | 8,042 / 348 | 0.73 | 8.23, 1.54 | 9.8, 6.5 |
+| `ChatOllama` and `lc.py` (`step8_langchain`) | 50/90 (56%) | 37 | 7.9 | 8,077 / 351 | 0.66 | 5.32, 1.33 | 6.7, 5.7 |
+
+- **The fixed count did not change.** 29 of the 30 tasks gave the same result in both runs; only
+  `s08` differs (0/3 → 1/3), within run-to-run noise. Model calls and tokens per run are within 1%:
+  the model sees the same conversation through the adapter.
+- **LangChain adds no measurable time per model call.** The median model call took 0.73 s with the
+  hand-written call, 0.66 s through LangChain, and 0.70 s in `step7_mcp` (hand-written call too).
+  Mean model time per run differs more (8.23 s against 5.32 s), but `step7_direct` is the slow one
+  against both other runs: this is the gap noted under step 7, not an effect of LangChain. Its cause
+  is still not checked.
+- **What the adapter has to bridge is the tool call id.** The loop speaks Ollama's format, where a
+  tool result names only the tool; LangChain, like the OpenAI-style APIs, needs every tool result
+  to name the id of the call it answers, and two calls of `read_file` in one reply cannot be told
+  apart by name. The adapter keeps the ids the model gave inside the assistant message, which the
+  loop puts back into the history unchanged, and gives the n-th tool result after an assistant
+  message the id of that message's n-th call, which works because the loop answers the calls in
+  order. A history made by `ollama.chat` has no ids, so the adapter makes them up.
+
 ### Notes
 
 - On Windows, `http://localhost:11434` waits about 2 s for IPv6 before falling back to IPv4, on every
   request. The first Handloop runs were about 4 times slower than LangGraph because of it; the
   evaluation now calls `http://127.0.0.1:11434`, and all Handloop runs above were made that way.
-- Handloop runs used Python 3.13 (it needs only the standard library); the LangGraph runs used the
-  Python 3.11 environment with langgraph installed.
+- Handloop runs used Python 3.13 (it needs only the standard library); the LangGraph runs and
+  `step8_langchain` used the Python 3.11 environment with langgraph and langchain-ollama installed.
 - An early LangGraph run with thinking on (20 of the 30 tasks, `results/baseline.json`) was removed;
   it is in git history.
 
@@ -186,10 +216,11 @@ Needs Ollama with `qwen3:8b`, and Python 3.11 with pytest (plus langgraph and la
 the baseline, and the `mcp` SDK, 1.x or 2.x, for the MCP server of step 7).
 
 ```
-python -m pytest                                   # unit tests, no model needed (steps 6-9 and 11 fail until written)
+python -m pytest                                   # unit tests, no model needed (steps 9, 11, 12 and 13 fail until written)
 python eval/check_tasks.py                         # check the 30 tasks
 python eval/inject.py                              # check the 9 prompt-injection attacks on the 30 tasks
 python -m handloop s01                             # watch the agent fix task s01
+python -m handloop s01 --llm ollama:qwen3:8b       # the same, through a LangChain chat model (step 8)
 python eval/run_eval.py run --agent langgraph --label baseline_nothink --no-think
 python eval/run_eval.py run --label step3_all --no-think --feedback-errors --detect-repeats --finish-check
 python eval/run_eval.py summary results/baseline_nothink.json results/step2_nothink.json results/step3_all.json
@@ -207,8 +238,8 @@ python eval/run_eval.py summary results/baseline_nothink.json results/step2_noth
 
 Planned on 2026-12-12. In each step the user writes the core by hand; the specification is in the
 file's docstrings, the acceptance tests are in `tests/`, and the evaluation switch is already in
-`eval/run_eval.py`. Steps 6 and 7 are written; step 7 is measured in the results above. Nothing
-else below has been measured yet. A LangGraph version with the finish check
+`eval/run_eval.py`. Steps 6, 7 and 8 are written; steps 7 and 8 are measured in the results above.
+Nothing else below has been measured yet. A LangGraph version with the finish check
 was planned and dropped the same day (too slow to run); the comparison stays as measured above.
 
 | Step | The user writes | File | Tests | Measured with |
@@ -219,6 +250,7 @@ was planned and dropped the same day (too slow to run); the comparison stays as 
 | 9 | Two loop features: carry on from an earlier history; run read-only tool calls of one reply in parallel | `handloop/loop.py` | `tests/test_loop_step9.py` | `--parallel` |
 | 10 | No code: the four comparison runs, this README, the resume | | | `summary` |
 | 11 | Two defences against prompt injection: mark tool output as data; refuse edits of protected paths however the path is spelled | `handloop/guard.py` | `tests/test_guard.py` | `--attack all`, with `--mark`, `--protect` |
+| 12 | LoRA and its training loop with torch only; a small model fine-tuned into a detector of injected lines, as a third defence | `handloop/lora.py`, `handloop/linefilter.py` | `tests/test_lora.py`, `tests/test_linefilter.py` | `eval/detect.py` (the `--filter` switch is added once these pass) |
 | 13 | Skills: parse `SKILL.md`, put only names and descriptions in the system prompt, load a body with the `load_skill` tool | `handloop/skills.py` | `tests/test_skills.py` | `--skills inline`, `--skills lazy` |
 
 For step 13 (planned on 2026-12-14) the assistant wrote eight example skills in `skills/` (four
