@@ -277,7 +277,7 @@ MCP（Model Context Protocol）解决的问题：工具写一次，任何支持 
 
 ### 怎么验证
 
-1. `python -m pytest tests/test_mcp_client.py`。12 个测试分两组：一组对真服务端；一组对 `tests/fake_mcp_server.py`，这个假服务端故意刁难：没收到 `notifications/initialized` 就拒绝请求，每次回复前先发一条日志通知，还有一个工具会让它直接退出。
+1. `python -m pytest tests/test_mcp_client.py`。真服务端要装官方 SDK：`python -m pip install mcp`。1.x 和 2.x 都行（2.0 改了底层 `Server` 注册处理函数的写法，`mcp_server.py` 两种都支持；线上的消息没变，所以你的客户端不用管版本）。12 个测试分两组：一组对真服务端；一组对 `tests/fake_mcp_server.py`，这个假服务端故意刁难：没收到 `notifications/initialized` 就拒绝请求，每次回复前先发一条日志通知，还有一个工具会让它直接退出。
 2. `python -m handloop s01 --mcp`：同一个循环，工具全部经 MCP。
 3. 看一眼线上的消息：在你的"发请求"方法里临时把发出和收到的每一行打印到 stderr，跑一次第 2 条命令。
 

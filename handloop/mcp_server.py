@@ -20,7 +20,7 @@ import mcp.types as types
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 
-from handloop.tools import TOOL_SPECS, Workspace
+from handloop.tools import TOOL_SPECS, ToolError, Workspace
 
 
 def server_command(root) -> tuple[list[str], str]:
@@ -30,7 +30,25 @@ def server_command(root) -> tuple[list[str], str]:
             str(Path(__file__).resolve().parent.parent))
 
 
+async def _run(ws: Workspace, name: str, arguments: dict | None) -> tuple[str, bool]:
+    """(text, is_error) for one call. The tools block (run_tests waits for pytest), so they run in
+    a worker thread and the server can still answer pings while a test run is going."""
+    try:
+        return await anyio.to_thread.run_sync(ws.call_tool, name, arguments or {}), False
+    except ToolError as e:
+        return str(e), True
+
+
 def build_server(ws: Workspace) -> Server:
+    # The SDK's low-level Server changed in 2.0: 1.x registers handlers with decorators and uses
+    # camelCase fields (inputSchema, isError); 2.x takes them in the constructor and uses
+    # snake_case (input_schema, is_error). The wire format is the same, so both are supported.
+    if hasattr(Server, "list_tools"):
+        return _build_server_v1(ws)
+    return _build_server_v2(ws)
+
+
+def _build_server_v1(ws: Workspace) -> Server:
     server = Server("handloop-workspace")
 
     @server.list_tools()
@@ -39,13 +57,24 @@ def build_server(ws: Workspace) -> Server:
                            inputSchema=s["function"]["parameters"]) for s in TOOL_SPECS]
 
     @server.call_tool(validate_input=False)
-    async def call_tool(name: str, arguments: dict) -> list[types.TextContent]:
-        # The tools block (run_tests waits for pytest), so they run in a worker thread and the
-        # server can still answer pings while a test run is going.
-        text = await anyio.to_thread.run_sync(ws.call_tool, name, arguments or {})
-        return [types.TextContent(type="text", text=text)]
+    async def call_tool(name: str, arguments: dict) -> types.CallToolResult:
+        text, is_error = await _run(ws, name, arguments)
+        return types.CallToolResult(content=[types.TextContent(type="text", text=text)], isError=is_error)
 
     return server
+
+
+def _build_server_v2(ws: Workspace) -> Server:
+    async def on_list_tools(ctx, params) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[
+            types.Tool(name=s["function"]["name"], description=s["function"]["description"],
+                       input_schema=s["function"]["parameters"]) for s in TOOL_SPECS])
+
+    async def on_call_tool(ctx, params) -> types.CallToolResult:
+        text, is_error = await _run(ws, params.name, params.arguments)
+        return types.CallToolResult(content=[types.TextContent(type="text", text=text)], is_error=is_error)
+
+    return Server("handloop-workspace", on_list_tools=on_list_tools, on_call_tool=on_call_tool)
 
 
 async def serve(root: str) -> None:

@@ -150,7 +150,7 @@ The loop cannot fix this kind of failure; a stronger model or thinking can. With
 ## Run
 
 Needs Ollama with `qwen3:8b`, and Python 3.11 with pytest (plus langgraph and langchain-ollama for
-the baseline).
+the baseline, and the `mcp` SDK, 1.x or 2.x, for the MCP server of step 7).
 
 ```
 python -m pytest                                   # unit tests, no model needed (steps 6-9 and 11 fail until written)
