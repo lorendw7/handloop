@@ -58,7 +58,7 @@ def to_langchain(messages: list[dict]) -> list[BaseMessage]:
                     n += 1
                 tc_list.append({"name": name, "args": args, "id": id})
                 pending.append(id)
-            out.append(AIMessage(content=m.get("content", ""), tool_calls=tc_list))
+            out.append(AIMessage(content=m.get("content") or "", tool_calls=tc_list))
         elif role == "tool":
             if not pending:
                 raise ValueError("tool message with no call to answer")
@@ -142,12 +142,12 @@ def tools_from_langchain(tools: list) -> tuple[list[dict], Callable[[str, dict],
     by_name = {t.name : t for t in tools}
     def call_tool(name: str, arguments: dict) -> str:
         if name not in by_name:
-            raise ToolError(f"Tool {name} not found {', '.join(by_name)}")
+            raise ToolError(f"There is no tool {name!r}. The tools are: {', '.join(by_name)}.")
         tool = by_name[name]
         try:
            res =  tool.invoke(arguments)
            return str(res)
         except Exception as e:
-            raise ToolError(f"Tool {name} failed: {e}")
+            raise ToolError(f"{name} failed: {e}") from e
 
     return tool_specs, call_tool
