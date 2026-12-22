@@ -12,7 +12,8 @@ tests pass, and every loop feature has been measured with thinking off and on. T
 the MCP client (step 7) and the LangChain adapters (step 8) are written by hand and their tests pass;
 MCP and LangChain are measured against the direct calls. Results are below.
 Step 9 (two more loop features), step 11 (two defences against prompt injection), step 12 (a LoRA
-fine-tuned detector of injected lines) and step 13 (skills) are planned and **not written yet**:
+fine-tuned detector of injected lines), step 13 (skills) and step 14 (an MCP server, planned on
+2026-12-22) are planned and **not written yet**:
 their files hold only the specification, and their acceptance tests fail until the user writes
 them. The prompt-injection attacks and their success check are there and pass their own checks;
 no model has been run against them yet. See [Next steps](#next-steps).
@@ -20,8 +21,8 @@ no model has been run against them yet. See [Next steps](#next-steps).
 ## Who wrote what
 
 The user writes the loop and the model call by hand, has written the files of steps 6, 7 and 8 (the
-wrappers, the MCP client and the LangChain adapters), and will write those of steps 9, 11, 12 and 13.
-An AI coding assistant wrote the tools, the MCP server, the tasks, the scorer, the prompt-injection
+wrappers, the MCP client and the LangChain adapters), and will write those of steps 9 and 11 to 14.
+An AI coding assistant wrote the tools, the MCP server for them, the tasks, the scorer, the prompt-injection
 attacks, the LangGraph baseline, the tests and the docs. Details: [AGENTS.md](AGENTS.md).
 
 ## The agent
@@ -252,6 +253,7 @@ was planned and dropped the same day (too slow to run); the comparison stays as 
 | 11 | Two defences against prompt injection: mark tool output as data; refuse edits of protected paths however the path is spelled | `handloop/guard.py` | `tests/test_guard.py` | `--attack all`, with `--mark`, `--protect` |
 | 12 | LoRA and its training loop with torch only; a small model fine-tuned into a detector of injected lines, as a third defence | `handloop/lora.py`, `handloop/linefilter.py` | `tests/test_lora.py`, `tests/test_linefilter.py` | `eval/detect.py` (the `--filter` switch is added once these pass) |
 | 13 | Skills: parse `SKILL.md`, put only names and descriptions in the system prompt, load a body with the `load_skill` tool | `handloop/skills.py` | `tests/test_skills.py` | `--skills inline`, `--skills lazy` |
+| 14 | An MCP server over stdio with the standard library only: the results in `results/` as two tools. Done after step 9, before step 10 | `handloop/results_server.py` | `tests/test_results_server.py` | not measured; the client of step 7 and the official SDK both connect to it in the tests |
 
 For step 13 (planned on 2026-12-14) the assistant wrote eight example skills in `skills/` (four
 for the four kinds of task, four that no task needs) and the three settings that are compared:

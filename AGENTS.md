@@ -12,6 +12,8 @@ because the user will be asked in interviews which parts they wrote.
 | AI assistant (step 12) | `eval/detect_data.py` (the labelled lines and their splits), `eval/detect.py` (loading the model, the Yes/No prompt and loss, metrics, the `train` / `eval` / `score` commands), `tests/test_lora.py`, `tests/test_linefilter.py`. Not done yet: the `--filter` switch in `eval/run_eval.py` and `handloop/__main__.py`, to be added when the user's two files pass their tests |
 | **User, by hand** (step 13, added 2026-12-14, not written yet) | `handloop/skills.py` (`parse_skill`, `load_skills`, `skills_prompt`, `load_skill_spec`, `with_skills`): skills whose names and descriptions are in the system prompt and whose bodies the model loads with a tool |
 | AI assistant (step 13) | `skills/` (eight example skills: four for the task kinds, four that no task needs), `use_skills` in `handloop/harness.py` (the three settings `off` / `inline` / `lazy`), the `--skills` switch in `eval/run_eval.py` and `handloop/__main__.py`, `tests/test_skills.py` |
+| **User, by hand** (step 14, added 2026-12-22, not written yet) | `handloop/results_server.py` (`TOOLS`, `list_results`, `result_summary`, `handle`, `serve`, `main`): an MCP server with the standard library only, the other end of step 7. Done after step 9 and before step 10 |
+| AI assistant (step 14) | `tests/test_results_server.py` |
 | AI assistant | `handloop/tools.py`, `handloop/prompts.py`, `handloop/__main__.py`, `handloop/harness.py` (trace file, finish check from the call record), `handloop/mcp_server.py`, `tasks/`, `eval/` (task checks, scoring, the LangGraph baseline, the runner, and for step 11 the prompt-injection attacks and their success check in `eval/inject.py`), `tests/`, `README.md`, `docs/`, this file |
 
 Rules for the assistant:
@@ -30,7 +32,7 @@ Rules for the assistant:
 - No new LangGraph comparison: on 2026-12-12 the user dropped the planned LangGraph version with
   the finish check (too slow). The measured baseline in `eval/langgraph_agent.py` and `results/` stays.
 - Tests for the user's files (`tests/test_ollama.py`, `tests/test_loop*.py`,
-  `tests/test_middleware.py`, `tests/test_mcp_client.py`, `tests/test_lc.py`, `tests/test_guard.py`, `tests/test_lora.py`, `tests/test_linefilter.py`, `tests/test_skills.py`) are acceptance tests written before the code. Change them only
+  `tests/test_middleware.py`, `tests/test_mcp_client.py`, `tests/test_lc.py`, `tests/test_guard.py`, `tests/test_lora.py`, `tests/test_linefilter.py`, `tests/test_skills.py`, `tests/test_results_server.py`) are acceptance tests written before the code. Change them only
   when the user agrees. Until a step is written, its tests fail; that is expected.
 - After changing anything in `tasks/`, run `python eval/check_tasks.py`; every task must pass.
 - After changing anything in `tasks/` or `eval/inject.py`, run `python eval/inject.py`; every task must
