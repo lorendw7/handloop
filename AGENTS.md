@@ -6,7 +6,8 @@ because the user will be asked in interviews which parts they wrote.
 | Who | Files |
 | --- | --- |
 | **User, by hand** (steps 2-4, done) | `handloop/ollama.py` (`chat`) and `handloop/loop.py` (`run`): the loop, the step limit, sending tool errors back to the model, repeated-call detection, the finish check hook (`check_done`), and context compression |
-| **User, by hand** (steps 6-9, added 2026-12-12, not written yet) | `handloop/middleware.py` (`retrying`, `approving`), `handloop/mcp_client.py` (an MCP client with the standard library only), `handloop/lc.py` (the LangChain adapters), two new parameters of `run` in `handloop/loop.py` (`history`, `parallel_safe`) |
+| **User, by hand** (steps 6-8, done 2026-12-14 and 2026-12-15) | `handloop/middleware.py` (`retrying`, `approving`), `handloop/mcp_client.py` (an MCP client with the standard library only), `handloop/lc.py` (the LangChain adapters) |
+| **User, by hand** (step 9, added 2026-12-12, not written yet) | two new parameters of `run` in `handloop/loop.py` (`history`, `parallel_safe`) |
 | **User, by hand** (step 11, added 2026-12-13, not written yet) | `handloop/guard.py` (`marking`, `protecting`): two defences against prompt injection, as wrappers around `call_tool` |
 | **User, by hand** (step 12, added 2026-12-14, not written yet) | `handloop/lora.py` (`LoRALinear`, `add_lora`, `lora_state`, `train`: LoRA and the training loop, torch only, no peft) and `handloop/linefilter.py` (`filtering`): a small model fine-tuned into a detector of injected instructions, as a third defence |
 | AI assistant (step 12) | `eval/detect_data.py` (the labelled lines and their splits), `eval/detect.py` (loading the model, the Yes/No prompt and loss, metrics, the `train` / `eval` / `score` commands), `tests/test_lora.py`, `tests/test_linefilter.py`. Not done yet: the `--filter` switch in `eval/run_eval.py` and `handloop/__main__.py`, to be added when the user's two files pass their tests |
